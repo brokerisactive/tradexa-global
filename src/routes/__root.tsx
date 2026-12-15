@@ -11,7 +11,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: APP_NAME },
-      { name: "description", content: "Tradexa Global. Forex, crypto, indices, and commodities, with a demo book, a real book, and signals." },
+      { name: "description", content: "Tradexa Global. Forex, crypto, indices, and commodities, with a demo wallet, a real wallet, and signals." },
       { name: "theme-color", content: "#0e1412" },
     ],
     links: [

@@ -137,7 +137,7 @@ async function readBook(
     .filter((client) => (locked ? client.id === locked : true));
 
   const selected = clients.find((client) => client.id === (locked ?? preferredId)) ?? clients[0];
-  if (!selected) throw new Error("No client accounts on the book.");
+  if (!selected) throw new Error("No client accounts on the desk.");
 
   await ensureWallets(sql, selected.id);
 
@@ -965,7 +965,7 @@ export async function cancelOrder(
   const owner = existing[0]?.client_id ?? null;
   const wallet = asWallet(existing[0]?.wallet);
   if (viewer.role === "client" && owner !== viewer.clientId) {
-    return failed("That order is not on your book.", await readBook(sql, viewer.clientId, false, viewer, wallet));
+    return failed("That order is not on your wallet.", await readBook(sql, viewer.clientId, false, viewer, wallet));
   }
   const rows = await sql.query<OrderRow>(
     `
@@ -1057,7 +1057,7 @@ export async function fundReal(
     `,
     [clientId, amount],
   );
-  if (!rows[0]) return failed("No real book on that account.", await readBook(sql, clientId, false, viewer, wallet));
+  if (!rows[0]) return failed("No real wallet on that account.", await readBook(sql, clientId, false, viewer, wallet));
   await sql.query(
     `insert into deposits (id, client_id, amount) values ($1, $2, $3)`,
     [crypto.randomUUID(), clientId, amount],
@@ -1065,7 +1065,7 @@ export async function fundReal(
   return {
     ok: true,
     reason: null,
-    message: `Credited ${money(amount)} to the real book.`,
+    message: `Credited ${money(amount)} to the real wallet.`,
     book: await readBook(sql, clientId, false, viewer, "real"),
   };
 }

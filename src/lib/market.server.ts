@@ -107,7 +107,7 @@ export async function fetchQuote(symbol: string): Promise<Quote> {
 }
 
 export async function fetchQuotes(symbols: string[]): Promise<Quote[]> {
-  const unique = [...new Set(symbols)].slice(0, 16);
+  const unique = [...new Set(symbols)].slice(0, 40);
   const settled = await Promise.allSettled(unique.map((symbol) => fetchQuote(symbol)));
   const quotes = settled.flatMap((item) => (item.status === "fulfilled" ? [item.value] : []));
   if (quotes.length === 0 && unique.length > 0) {

@@ -148,7 +148,7 @@ export const pullOrder = createServerFn({ method: "POST" })
     const viewer = await resolveAccess(context.userId);
     if (viewer.role === "client") {
       const owner = await orderOwner(data.id);
-      if (owner !== viewer.clientId) throw new Error("That order is not on your book.");
+      if (owner !== viewer.clientId) throw new Error("That order is not on your wallet.");
     }
     return cancelOrder(data.id, data.clientId, viewer);
   });

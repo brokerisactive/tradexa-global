@@ -638,7 +638,7 @@ export function Desk() {
                 disabled={funding}
                 className="h-11 rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg disabled:opacity-40"
               >
-                {funding ? "Crediting…" : "Credit real book"}
+                {funding ? "Crediting…" : "Credit real wallet"}
               </button>
               <p className="text-xs text-muted sm:pb-3">Simulated funding. Not a bank transfer.</p>
             </form>
@@ -649,9 +649,9 @@ export function Desk() {
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-xs font-medium tracking-widest text-primary uppercase">Signals</p>
-              <h2 className="font-display text-2xl">Follow on this book</h2>
+              <h2 className="font-display text-2xl">Follow on this wallet</h2>
               <p className="text-sm text-muted">
-                A follow places a market order on the {wallet} book, sized from the ticket quantity.
+                A follow places a market order on the {wallet} wallet, sized from the ticket quantity.
               </p>
             </div>
           </div>
@@ -733,7 +733,7 @@ export function Desk() {
               <p className="text-sm text-muted">
                 {staff
                   ? "Look up a client, then restrict, cancel, or leave a care note."
-                  : "This book is yours. Other clients stay on the staff desk."}
+                  : "This wallet is yours. Other clients stay on the staff desk."}
               </p>
             </div>
             {staff && (
@@ -1094,7 +1094,7 @@ export function Desk() {
             {bookError && !book ? (
               <p className="mt-3 text-sm text-down">{bookError}</p>
             ) : !book ? (
-              <p className="mt-3 text-sm text-muted">Loading the book…</p>
+              <p className="mt-3 text-sm text-muted">Loading the wallet…</p>
             ) : positions.length === 0 ? (
               <p className="mt-3 text-sm text-muted">
                 {selectedClient ? `${selectedClient.name} is in cash.` : "Cash only."}
@@ -1234,7 +1234,7 @@ export function Desk() {
           <section className="rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-2xl">Staff</h2>
             <p className="text-sm text-muted">
-              Promote a signed-in person to customer care or admin. Client keeps their own book.
+              Promote a signed-in person to customer care or admin. Client keeps their own wallet.
             </p>
             {people.length === 0 ? (
               <p className="mt-3 text-sm text-muted">No signed-in people yet.</p>

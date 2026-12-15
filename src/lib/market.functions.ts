@@ -18,7 +18,7 @@ export const getQuotes = createServerFn({ method: "GET" })
   .validator((data: { symbols: string[] }) => {
     const symbols = (Array.isArray(data?.symbols) ? data.symbols : [])
       .map((item) => cleanSymbol(item))
-      .slice(0, 16);
+      .slice(0, 40);
     if (symbols.length === 0) throw new Error("No symbols");
     return { symbols };
   })
