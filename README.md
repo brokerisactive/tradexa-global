@@ -1,6 +1,6 @@
 # Tradexa Global
 
-Paper trading desk with live quotes, a client door and a staff door, demo and real books, and signal-based trading.
+Paper trading desk with live quotes, demo and real books, and signal-based trading. There is one sign-in, a public FX homepage, and the desk at /desk.
 
 ## Books
 
@@ -8,10 +8,11 @@ Paper trading desk with live quotes, a client door and a staff door, demo and re
 - **Real** starts empty. Credit it from the desk (simulated funding, not a bank transfer).
 - Both books can follow open signals. Staff post and close signals.
 
-## Doors
+## Sign-in
 
-- `/login/client` — open an account or sign in to your own book.
-- `/login/staff` — admin and customer care. The first staff account becomes admin.
+- `/` — public FX homepage.
+- `/login` — one sign-in.
+- `/desk` — the trading desk.
 
 ## Stack
 

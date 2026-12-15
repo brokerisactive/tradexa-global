@@ -10,10 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DeskRouteImport } from './routes/desk'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
-import { Route as LoginIndexRouteImport } from './routes/login/index'
-import { Route as LoginClientRouteImport } from './routes/login/client'
-import { Route as LoginStaffRouteImport } from './routes/login/staff'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -21,25 +19,15 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeskRoute = DeskRouteImport.update({
+  id: '/desk',
+  path: '/desk',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRouteRoute = LoginRouteRouteImport.update({
   id: '/login',
   path: '/login',
   getParentRoute: () => rootRouteImport,
-} as any)
-const LoginIndexRoute = LoginIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => LoginRouteRoute,
-} as any)
-const LoginClientRoute = LoginClientRouteImport.update({
-  id: '/client',
-  path: '/client',
-  getParentRoute: () => LoginRouteRoute,
-} as any)
-const LoginStaffRoute = LoginStaffRouteImport.update({
-  id: '/staff',
-  path: '/staff',
-  getParentRoute: () => LoginRouteRoute,
 } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
@@ -49,52 +37,35 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/login': typeof LoginRouteRouteWithChildren
-  '/login/client': typeof LoginClientRoute
-  '/login/staff': typeof LoginStaffRoute
-  '/login/': typeof LoginIndexRoute
+  '/login': typeof LoginRouteRoute
+  '/desk': typeof DeskRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/login/client': typeof LoginClientRoute
-  '/login/staff': typeof LoginStaffRoute
-  '/login': typeof LoginIndexRoute
+  '/login': typeof LoginRouteRoute
+  '/desk': typeof DeskRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/login': typeof LoginRouteRouteWithChildren
-  '/login/client': typeof LoginClientRoute
-  '/login/staff': typeof LoginStaffRoute
-  '/login/': typeof LoginIndexRoute
+  '/login': typeof LoginRouteRoute
+  '/desk': typeof DeskRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    | '/'
-    | '/login'
-    | '/login/client'
-    | '/login/staff'
-    | '/login/'
-    | '/api/auth/$'
+  fullPaths: '/' | '/login' | '/desk' | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login/client' | '/login/staff' | '/login' | '/api/auth/$'
-  id:
-    | '__root__'
-    | '/'
-    | '/login'
-    | '/login/client'
-    | '/login/staff'
-    | '/login/'
-    | '/api/auth/$'
+  to: '/' | '/login' | '/desk' | '/api/auth/$'
+  id: '__root__' | '/' | '/login' | '/desk' | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  LoginRouteRoute: typeof LoginRouteRouteWithChildren
+  LoginRouteRoute: typeof LoginRouteRoute
+  DeskRoute: typeof DeskRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -107,33 +78,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/desk': {
+      id: '/desk'
+      path: '/desk'
+      fullPath: '/desk'
+      preLoaderRoute: typeof DeskRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/login/': {
-      id: '/login/'
-      path: '/'
-      fullPath: '/login/'
-      preLoaderRoute: typeof LoginIndexRouteImport
-      parentRoute: typeof LoginRouteRoute
-    }
-    '/login/client': {
-      id: '/login/client'
-      path: '/client'
-      fullPath: '/login/client'
-      preLoaderRoute: typeof LoginClientRouteImport
-      parentRoute: typeof LoginRouteRoute
-    }
-    '/login/staff': {
-      id: '/login/staff'
-      path: '/staff'
-      fullPath: '/login/staff'
-      preLoaderRoute: typeof LoginStaffRouteImport
-      parentRoute: typeof LoginRouteRoute
     }
     '/api/auth/$': {
       id: '/api/auth/$'
@@ -145,25 +102,10 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface LoginRouteRouteChildren {
-  LoginClientRoute: typeof LoginClientRoute
-  LoginStaffRoute: typeof LoginStaffRoute
-  LoginIndexRoute: typeof LoginIndexRoute
-}
-
-const LoginRouteRouteChildren: LoginRouteRouteChildren = {
-  LoginClientRoute: LoginClientRoute,
-  LoginStaffRoute: LoginStaffRoute,
-  LoginIndexRoute: LoginIndexRoute,
-}
-
-const LoginRouteRouteWithChildren = LoginRouteRoute._addFileChildren(
-  LoginRouteRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  LoginRouteRoute: LoginRouteRouteWithChildren,
+  LoginRouteRoute: LoginRouteRoute,
+  DeskRoute: DeskRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

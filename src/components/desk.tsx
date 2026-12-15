@@ -10,11 +10,10 @@ import {
 import { Bookmark, BookmarkCheck, Search } from "lucide-react";
 import { getHistory, getQuotes, searchSymbols } from "@/lib/market.functions";
 import type { Bar, Quote, RangeKey, SearchHit } from "@/lib/market-types";
-import { getBook, getNotes, getPeople, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, claimDesk, fundAccount, postSignal, retireSignal } from "@/lib/orders.functions";
+import { getBook, getNotes, getPeople, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, fundAccount, postSignal, retireSignal } from "@/lib/orders.functions";
 import type { Book, ClientNote, OrderType, Person, Side, WalletKind } from "@/lib/orders.types";
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
-import { clearDoor, peekDoor } from "@/components/login-card";
 
 const RANGES: { key: RangeKey; label: string }[] = [
   { key: "5d", label: "5D" },
@@ -113,7 +112,6 @@ export function Desk() {
   const [noting, setNoting] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [roleBusy, setRoleBusy] = useState<string | null>(null);
-  const [doorNote, setDoorNote] = useState<string | null>(null);
   const [wallet, setWallet] = useState<WalletKind>("demo");
   const [fundAmount, setFundAmount] = useState("1000");
   const [funding, setFunding] = useState(false);
@@ -136,21 +134,10 @@ export function Desk() {
     let live = true;
     async function load() {
       try {
-        const door = peekDoor();
-        if (door === "staff") await claimDesk().catch(() => undefined);
         const next = await getBook({ data: { clientId, wallet } });
         if (!live) return;
         setBook(next);
         setBookError(null);
-        if (door === "staff" && next.viewer.role === "client") {
-          setDoorNote("You used the staff door. This account is a client book — staff access is granted by an admin.");
-          clearDoor();
-        } else if (door === "client" && next.viewer.role !== "client") {
-          setDoorNote("You used the client door. This account works the staff desk.");
-          clearDoor();
-        } else if (door) {
-          clearDoor();
-        }
       } catch (error) {
         if (!live) return;
         setBookError(messageOf(error));
@@ -579,17 +566,9 @@ export function Desk() {
     <main className="min-h-screen bg-bg text-fg">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
         <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-primary font-display text-lg text-primary-fg">
-              T
-            </span>
-            <div>
-              <p className="text-xs font-medium tracking-widest text-primary uppercase">
-                {admin ? "Admin desk" : staff ? "Care desk" : "Your book"}
-              </p>
-              <h1 className="font-display text-3xl leading-none text-fg">Tradexa Global</h1>
-            </div>
-          </div>
+          <a href="/" className="flex min-w-0 items-center gap-3">
+            <img src="/logo.png" alt="Tradexa Global" className="h-12 w-auto max-w-[220px] object-contain sm:h-14" />
+          </a>
           <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:gap-8 sm:text-right">
             <div>
               <dt className="text-xs text-muted">
@@ -615,12 +594,6 @@ export function Desk() {
           </dl>
           <UserButton />
         </header>
-
-        {doorNote && (
-          <p className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted">
-            {doorNote}
-          </p>
-        )}
 
         <section className="rounded-2xl border border-border bg-surface p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
