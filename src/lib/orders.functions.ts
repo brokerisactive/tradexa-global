@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { assertAdmin, assertStaff, claimStaff, listPeople, resolveAccess, setPersonRole } from "@/lib/access.server";
+import { assertAdmin, assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount } from "@/lib/access.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   addNote,
@@ -55,7 +55,7 @@ function cleanName(value: unknown): string {
 }
 
 function cleanRole(value: unknown): Role {
-  if (value === "admin" || value === "support" || value === "client") return value;
+  if (value === "technician" || value === "admin" || value === "support" || value === "client") return value;
   throw new Error("Unknown role");
 }
 
@@ -195,6 +195,25 @@ export const setRole = createServerFn({ method: "POST" })
     assertAdmin(viewer);
     if (!data.userId) throw new Error("Unknown person");
     return setPersonRole(viewer.userId, data.userId, data.role);
+  });
+
+export const createAdmin = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { email: string; name: string; password: string; referrerCode: string }) => {
+    const email = String(data?.email ?? "").trim().toLowerCase();
+    const name = String(data?.name ?? "").trim();
+    const password = String(data?.password ?? "");
+    const referrerCode = String(data?.referrerCode ?? "").trim().toUpperCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
+    if (name.length < 2) throw new Error("Enter a name.");
+    if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+    if (referrerCode.length < 4) throw new Error("Referrer code must be at least 4 characters.");
+    return { email, name, password, referrerCode };
+  })
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    assertTechnician(viewer);
+    return createAdminAccount(data);
   });
 
 export const fundAccount = createServerFn({ method: "POST" })
