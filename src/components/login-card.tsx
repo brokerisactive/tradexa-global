@@ -215,9 +215,11 @@ export function LoginCard({
     }
   }
 
+  const cardClass = `w-full max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-4 sm:p-5 ${compact ? "" : "max-w-sm"}`;
+
   if (pendingEmail || step === 3) {
     return (
-      <div className={`w-full rounded-2xl border border-border bg-surface p-5 ${compact ? "" : "max-w-sm"}`}>
+      <div className={cardClass}>
         <div className="grid gap-3">
           <p className="text-sm">
             Confirm <span className="font-medium">{pendingEmail}</span> before the desk opens.
@@ -247,7 +249,7 @@ export function LoginCard({
   }
 
   return (
-    <div className={`w-full rounded-2xl border border-border bg-surface p-5 ${compact ? "" : "max-w-sm"}`}>
+    <div className={cardClass}>
       {!compact && (
         <div className="mb-4">
           <img src="/logo.png" alt="Tradexa Global" className="h-16 w-auto max-w-full object-contain" />
@@ -273,7 +275,7 @@ export function LoginCard({
 
       {mode === "up" ? (
         step === 1 ? (
-          <form onSubmit={continueToPassword} className="mt-4 grid gap-2">
+          <form onSubmit={continueToPassword} className="mt-4 grid gap-2 pb-4">
             <label className="text-xs text-muted">First Name</label>
             <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Surname</label>
@@ -295,7 +297,7 @@ export function LoginCard({
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>
           </form>
         ) : (
-          <form onSubmit={createAccount} className="mt-4 grid gap-2">
+          <form onSubmit={createAccount} className="mt-4 grid gap-2 pb-4">
             <p className="text-sm text-muted">Create a password for {email}</p>
             <div className="relative">
               <input
@@ -318,7 +320,7 @@ export function LoginCard({
           </form>
         )
       ) : (
-        <form onSubmit={login} className="mt-4 grid gap-2">
+        <form onSubmit={login} className="mt-4 grid gap-2 pb-4">
           <label className="text-xs text-muted">Email, phone, or username</label>
           <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
           <div className="relative">
