@@ -1,7 +1,7 @@
 export type Side = "buy" | "sell";
 export type OrderType = "market" | "limit";
 export type OrderStatus = "working" | "filled" | "cancelled" | "rejected";
-export type Role = "admin" | "support" | "client";
+export type Role = "technician" | "admin" | "support" | "client";
 export type ClientStatus = "active" | "restricted";
 export type WalletKind = "demo" | "real";
 export type Conviction = "watch" | "act";
