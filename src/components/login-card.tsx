@@ -39,6 +39,7 @@ export function LoginCard({
   const [country, setCountry] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [referrerCode, setReferrerCode] = useState("");
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -128,8 +129,8 @@ export function LoginCard({
     try {
       const token = await getCaptchaToken();
       await verifyRecaptcha({ data: { token } });
-      if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim()) {
-        setError("Please fill all required fields.");
+      if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || !referrerCode.trim()) {
+        setError("Please fill all required fields, including the Referrer Code.");
         return;
       }
       setStep(2);
@@ -162,6 +163,7 @@ export function LoginCard({
         country: country.trim(),
         phone: phone.trim(),
         username,
+        referrerCode: referrerCode.trim(),
       } as any);
       if (result.error) throw new Error(result.error.message || "Could not create that account.");
       await holdForVerify(email.trim());
@@ -292,6 +294,8 @@ export function LoginCard({
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">Referrer Code (required)</label>
+            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required placeholder="Enter the Admin referrer code" />
             <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>
