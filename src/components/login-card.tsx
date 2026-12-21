@@ -1,12 +1,24 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GROK_PROVIDERS, authClient, signIn } from "@/lib/auth/client";
 import { peekVerifyLink } from "@/lib/auth/verify.functions";
+import { verifyRecaptcha } from "@/lib/auth/captcha.functions";
 
 const PENDING_KEY = "tradexa-verify-email";
+const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
 
 function generateUsername(first: string, surname: string) {
   const base = (first.slice(0, 4) + surname.slice(0, 4)).toLowerCase().replace(/[^a-z]/g, "") || "user";
   return base + Math.floor(1000 + Math.random() * 9000);
+}
+
+declare global {
+  interface Window {
+    grecaptcha?: {
+      render: (container: string | HTMLElement, params: { sitekey: string; callback?: (token: string) => void }) => number;
+      reset: (widgetId?: number) => void;
+      getResponse: (widgetId?: number) => string;
+    };
+  }
 }
 
 export function LoginCard({
@@ -17,7 +29,7 @@ export function LoginCard({
   compact?: boolean;
 }) {
   const [mode, setMode] = useState<"in" | "up">(initialMode);
-  const [step, setStep] = useState<1 | 2 | 3>(1); // 1=details+human, 2=password, 3=done/pending
+  const [step, setStep] = useState<1 | 2 | 3>(1);
 
   const [firstName, setFirstName] = useState("");
   const [surname, setSurname] = useState("");
@@ -27,11 +39,10 @@ export function LoginCard({
   const [country, setCountry] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [humanVerified, setHumanVerified] = useState(false);
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [identifier, setIdentifier] = useState(""); // email / phone / username for login
+  const [identifier, setIdentifier] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +55,9 @@ export function LoginCard({
   });
   const [verifyLink, setVerifyLink] = useState<string | null>(null);
 
+  const captchaRef = useRef<HTMLDivElement>(null);
+  const widgetId = useRef<number | null>(null);
+
   useEffect(() => {
     setMode(initialMode);
     setStep(1);
@@ -55,6 +69,46 @@ export function LoginCard({
       .then((peeked) => setVerifyLink(peeked.link))
       .catch(() => undefined);
   }, [pendingEmail]);
+
+  useEffect(() => {
+    if (!SITE_KEY || !captchaRef.current) return;
+
+    const scriptId = "recaptcha-script";
+    if (!document.getElementById(scriptId)) {
+      const script = document.createElement("script");
+      script.id = scriptId;
+      script.src = "https://www.google.com/recaptcha/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+      script.onload = renderWidget;
+    } else if (window.grecaptcha) {
+      renderWidget();
+    }
+
+    function renderWidget() {
+      if (!captchaRef.current || !window.grecaptcha || widgetId.current != null) return;
+      widgetId.current = window.grecaptcha.render(captchaRef.current, {
+        sitekey: SITE_KEY,
+      });
+    }
+
+    return () => {
+      if (widgetId.current != null && window.grecaptcha) {
+        window.grecaptcha.reset(widgetId.current);
+      }
+    };
+  }, [mode, step]);
+
+  async function getCaptchaToken(): Promise<string> {
+    if (!SITE_KEY) return "dev-bypass";
+    if (!window.grecaptcha || widgetId.current == null) {
+      throw new Error("reCAPTCHA is still loading. Please wait a moment and try again.");
+    }
+    const token = window.grecaptcha.getResponse(widgetId.current);
+    if (!token) throw new Error("Please complete the reCAPTCHA verification.");
+    return token;
+  }
 
   async function holdForVerify(address: string) {
     const next = address.trim().toLowerCase();
@@ -70,16 +124,19 @@ export function LoginCard({
 
   async function continueToPassword(event: FormEvent) {
     event.preventDefault();
-    if (!humanVerified) {
-      setError("Please verify that you are human.");
-      return;
-    }
-    if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim()) {
-      setError("Please fill all required fields.");
-      return;
-    }
     setError(null);
-    setStep(2);
+    try {
+      const token = await getCaptchaToken();
+      await verifyRecaptcha({ data: { token } });
+      if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim()) {
+        setError("Please fill all required fields.");
+        return;
+      }
+      setStep(2);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Verification failed.");
+      if (window.grecaptcha && widgetId.current != null) window.grecaptcha.reset(widgetId.current);
+    }
   }
 
   async function createAccount(event: FormEvent) {
@@ -118,14 +175,11 @@ export function LoginCard({
 
   async function login(event: FormEvent) {
     event.preventDefault();
-    if (!humanVerified) {
-      setError("Please verify that you are human.");
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
-      // For now treat identifier as email; phone/username resolution can be added via a server lookup.
+      const token = await getCaptchaToken();
+      await verifyRecaptcha({ data: { token } });
       const result = await authClient.signIn.email({
         email: identifier.trim(),
         password,
@@ -141,6 +195,7 @@ export function LoginCard({
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Sign-in failed.");
+      if (window.grecaptcha && widgetId.current != null) window.grecaptcha.reset(widgetId.current);
     } finally {
       setBusy(false);
     }
@@ -235,10 +290,7 @@ export function LoginCard({
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-            <label className="mt-2 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={humanVerified} onChange={(e) => setHumanVerified(e.target.checked)} />
-              Verify that you are human (I am not a robot)
-            </label>
+            <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>
           </form>
@@ -281,10 +333,7 @@ export function LoginCard({
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
-          <label className="mt-1 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={humanVerified} onChange={(e) => setHumanVerified(e.target.checked)} />
-            Verify that you are human (I am not a robot)
-          </label>
+          <div ref={captchaRef} className="mt-2" />
           {error && <p className="text-sm text-down">{error}</p>}
           <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
             {busy ? "Signing in…" : "Sign in"}
@@ -299,7 +348,6 @@ export function LoginCard({
             setMode((current) => (current === "in" ? "up" : "in"));
             setError(null);
             setStep(1);
-            setHumanVerified(false);
           }}
           className="mt-3 text-sm text-muted hover:text-fg"
         >
