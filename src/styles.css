@@ -20,6 +20,7 @@
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-size: 16px;
   }
 
   body {
@@ -27,17 +28,15 @@
     color: var(--color-fg);
     font-family: var(--font-sans);
     text-wrap: pretty;
+    min-height: 100dvh;
   }
 
-  h1,
-  h2,
-  h3 {
+  h1, h2, h3 {
     font-family: var(--font-display);
     text-wrap: balance;
   }
 
-  button:not(:disabled),
-  [role="button"]:not(:disabled) {
+  button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
   }
 
@@ -45,12 +44,17 @@
     font: inherit;
     color: inherit;
   }
+
+  /* Better touch targets on mobile */
+  @media (max-width: 640px) {
+    button, a, input, select {
+      min-height: 44px;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
