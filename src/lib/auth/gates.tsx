@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode, type FormEvent } from "react";
 import { Navigate } from "@tanstack/react-router";
-import { GROK_PROVIDERS, authEnabled, signIn, signOut } from "./client";
+import { GROK_PROVIDERS, authClient, authEnabled, signIn, signOut } from "./client";
 import { hasGateSessionMarker } from "./gate-session-marker";
 import { resolveSignInGateState } from "./sign-in-gate";
 import { useCurrentUser, useCurrentUserState } from "./use-current-user";
@@ -8,43 +8,19 @@ import { useCurrentUser, useCurrentUserState } from "./use-current-user";
 const subscribeToNothing = () => () => {};
 const noGateSessionOnServer = () => false;
 
-/**
- * Auth state components — plain wrappers around `useCurrentUserState()`.
- *
- * With auth on, visitors are signed out until they authenticate — in the sandbox
- * live preview too, which does real sign-in. The shared dev user appears only
- * when auth is disabled (`VITE_AUTH_ENABLED=false`, the shipped default).
- * While the session is still resolving, gates that care about signed-out state
- * render nothing so there's no signed-out flash on hard reload.
- */
-
-/** Where `RedirectToSignIn` sends signed-out visitors. Create this route. */
 export const SIGN_IN_PATH = "/login";
 
-/** Render children only when a user is present (real session, or the disabled-auth dev user). */
 export function SignedIn({ children }: { children: ReactNode }) {
   const { user } = useCurrentUserState();
   return user ? <>{children}</> : null;
 }
 
-/**
- * Render children only once we KNOW the visitor is signed out (`isPending` has
- * cleared and there is no user). Hidden while the session is still loading.
- */
 export function SignedOut({ children }: { children: ReactNode }) {
   const { user, isPending } = useCurrentUserState();
   if (isPending || user) return null;
   return <>{children}</>;
 }
 
-/**
- * Client-side redirect to the sign-in route (TanStack `<Navigate>` — NOT a full
- * `window.location` reload). A hard navigation re-bootstraps the SPA and re-runs
- * session loading, which feels like a second "Loading…" on /login.
- *
- * Guard routes by waiting out `isPending` first (see `use-current-user`), then
- * render this.
- */
 export function RedirectToSignIn({ to = SIGN_IN_PATH }: { to?: string }) {
   return <Navigate to={to} />;
 }
@@ -80,18 +56,63 @@ export function SignInButtons() {
   );
 }
 
-/**
- * Minimal signed-in identity chip + sign-out. Restyle freely (see the
- * `design-ui` skill). Sign-out is only shown when auth is enabled (the
- * disabled-auth dev user has nothing to sign out of) and the session is not
- * gate-materialized — behind the gate the next request signs the viewer
- * straight back in, so a sign-out control there is a broken loop.
- */
+function ChangePasswordForm({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (next.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: err } = await authClient.changePassword({
+        currentPassword: current,
+        newPassword: next,
+        revokeOtherSessions: true,
+      });
+      if (err) throw new Error(err.message || "Could not change password.");
+      setDone(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not change password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <div className="rounded-xl border border-border bg-surface p-4 text-sm">
+        <p>Password updated. You can close this.</p>
+        <button type="button" onClick={onClose} className="mt-3 h-9 rounded-lg bg-primary px-3 text-primary-fg">Close</button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="rounded-xl border border-border bg-surface p-4 grid gap-2 text-sm">
+      <p className="font-medium">Change password</p>
+      <input type="password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} className="h-10 rounded-lg border border-border bg-surface-2 px-3" required />
+      <input type="password" placeholder="New password" value={next} onChange={(e) => setNext(e.target.value)} className="h-10 rounded-lg border border-border bg-surface-2 px-3" required />
+      {error && <p className="text-down text-xs">{error}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="h-9 flex-1 rounded-lg bg-primary text-primary-fg disabled:opacity-40">{busy ? "Saving…" : "Update password"}</button>
+        <button type="button" onClick={onClose} className="h-9 rounded-lg border border-border px-3">Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 export function UserButton() {
   const user = useCurrentUser();
-  // Sign-out can take a moment (and can fail when deployed), so the control
-  // shows it is working and cannot be fired twice.
   const [signingOut, setSigningOut] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const gateSession = useSyncExternalStore(
     subscribeToNothing,
     hasGateSessionMarker,
@@ -100,13 +121,9 @@ export function UserButton() {
   if (!user) return null;
   const label = user.displayName ?? user.primaryEmail ?? "Account";
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative flex items-center gap-2">
       {user.profileImageUrl ? (
-        <img
-          src={user.profileImageUrl}
-          alt=""
-          className="h-8 w-8 rounded-full object-cover"
-        />
+        <img src={user.profileImageUrl} alt="" className="h-8 w-8 rounded-full object-cover" />
       ) : (
         <span className="grid h-8 w-8 place-items-center rounded-full bg-black/10 text-sm font-medium dark:bg-white/20">
           {label.charAt(0).toUpperCase()}
@@ -114,18 +131,31 @@ export function UserButton() {
       )}
       <span className="text-sm font-medium">{label}</span>
       {authEnabled && !gateSession && (
-        <button
-          type="button"
-          disabled={signingOut}
-          onClick={() => {
-            setSigningOut(true);
-            // Success navigates away; on failure re-enable so it can be retried.
-            void signOut().catch(() => setSigningOut(false));
-          }}
-          className="cursor-pointer text-sm underline-offset-4 opacity-70 hover:underline disabled:cursor-wait disabled:no-underline"
-        >
-          {signingOut ? "Signing out…" : "Sign out"}
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            className="cursor-pointer text-sm underline-offset-4 opacity-70 hover:underline"
+          >
+            Change password
+          </button>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => {
+              setSigningOut(true);
+              void signOut().catch(() => setSigningOut(false));
+            }}
+            className="cursor-pointer text-sm underline-offset-4 opacity-70 hover:underline disabled:cursor-wait disabled:no-underline"
+          >
+            {signingOut ? "Signing out…" : "Sign out"}
+          </button>
+        </>
+      )}
+      {showPassword && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-72">
+          <ChangePasswordForm onClose={() => setShowPassword(false)} />
+        </div>
       )}
     </div>
   );
