@@ -205,6 +205,20 @@ export const auth = betterAuth({
     },
   },
 
+  // Extra profile fields collected during multi-step signup.
+  user: {
+    additionalFields: {
+      firstName: { type: "string", required: false },
+      surname: { type: "string", required: false },
+      homeAddress: { type: "string", required: false },
+      city: { type: "string", required: false },
+      state: { type: "string", required: false },
+      country: { type: "string", required: false },
+      phone: { type: "string", required: false },
+      username: { type: "string", required: false },
+    },
+  },
+
   // Cache the session in the short-lived signed `session_data` cookie so reads
   // (incl. the client's `/get-session`) skip the DB — this shrinks the "loading"
   // window and reduces auth flicker. See the `auth` skill for the full
