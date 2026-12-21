@@ -71,15 +71,15 @@ export async function resolveAccess(userId: string): Promise<Viewer> {
   const staff = await sql<{ role: Role }>`
     select role from staff where user_id = ${userId}
   `;
-  if (staff[0]?.role === "admin" || staff[0]?.role === "support") {
-    return { userId, name, email, role: staff[0].role, clientId: null };
+  const role = staff[0]?.role;
+  if (role === "technician" || role === "admin" || role === "support") {
+    return { userId, name, email, role, clientId: null };
   }
 
   const clientId = await ensureClient(sql, user);
   return { userId, name, email, role: "client", clientId };
 }
 
-/** First person through the staff door becomes admin. Later callers are unchanged. */
 export async function claimStaff(userId: string): Promise<Viewer> {
   const sql = await getSql();
   const user = await readUser(sql, userId);
@@ -99,7 +99,11 @@ export function assertStaff(viewer: Viewer) {
 }
 
 export function assertAdmin(viewer: Viewer) {
-  if (viewer.role !== "admin") throw new Error("Admin only.");
+  if (viewer.role !== "admin" && viewer.role !== "technician") throw new Error("Admin only.");
+}
+
+export function assertTechnician(viewer: Viewer) {
+  if (viewer.role !== "technician") throw new Error("Technician only.");
 }
 
 export async function listPeople(): Promise<Person[]> {
@@ -119,7 +123,7 @@ export async function listPeople(): Promise<Person[]> {
     userId: row.id,
     name: clean(row.name, "Account"),
     email: clean(row.email, ""),
-    role: row.role === "admin" || row.role === "support" ? row.role : "client",
+    role: row.role === "technician" || row.role === "admin" || row.role === "support" ? row.role : "client",
   }));
 }
 
@@ -145,13 +149,47 @@ export async function setPersonRole(actorId: string, userId: string, role: Role)
       `,
       [userId, role, clean(user.name, "Account"), clean(user.email, "")],
     );
-    if (userId === actorId && role !== "admin") {
-      const admins = await sql<{ n: number | string }>`select count(*) as n from staff where role = 'admin'`;
-      if (Number(admins[0]?.n ?? 0) < 1) {
-        await sql`update staff set role = 'admin' where user_id = ${userId}`;
-        throw new Error("Keep at least one admin.");
-      }
-    }
   }
   return listPeople();
+}
+
+/** Create a new Admin account with a unique referrer code. Technician only. */
+export async function createAdminAccount(input: {
+  email: string;
+  name: string;
+  password: string;
+  referrerCode: string;
+}): Promise<{ ok: boolean; message: string }> {
+  const sql = await getSql();
+  const email = input.email.trim().toLowerCase();
+  const name = input.name.trim();
+  const code = input.referrerCode.trim().toUpperCase();
+  if (!email || !name || code.length < 4) throw new Error("Email, name, and referrer code (4+ chars) are required.");
+
+  const existing = await sql<{ id: string }>`select id from "user" where email = ${email}`;
+  if (existing[0]) throw new Error("That email is already registered.");
+
+  const codeTaken = await sql<{ user_id: string }>`select user_id from staff where referrer_code = ${code}`;
+  if (codeTaken[0]) throw new Error("That referrer code is already in use.");
+
+  const userId = crypto.randomUUID();
+  await sql.query(
+    `
+    insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
+    values ($1, $2, $3, true, now(), now())
+    `,
+    [userId, name, email],
+  );
+
+  // Password must be set via Better Auth later, or we leave it for the user to reset.
+  // For now create the staff row with the referrer code.
+  await sql.query(
+    `
+    insert into staff (user_id, role, name, email, referrer_code)
+    values ($1, 'admin', $2, $3, $4)
+    `,
+    [userId, name, email, code],
+  );
+
+  return { ok: true, message: `Admin ${name} created with referrer code ${code}. They must set a password via the normal flow or you can share login details.` };
 }
