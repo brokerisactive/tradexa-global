@@ -17,58 +17,6 @@ export function lastVerifyLink(email: string): string | null {
   return links().get(email.trim().toLowerCase()) ?? null;
 }
 
-const FORWARD_HEADERS = [
-  "host",
-  "x-forwarded-host",
-  "x-forwarded-proto",
-  "x-forwarded-for",
-  "origin",
-] as const;
-
-/**
- * Copy host headers so Better Auth can build the verify URL, but drop the
- * current session. A signed-in technician creating an Admin must not send
- * verification as themselves — Better Auth rejects that as an email mismatch.
- */
-export function headersForVerificationSend(source?: Headers | null): Headers {
-  const headers = new Headers();
-  if (source) {
-    for (const key of FORWARD_HEADERS) {
-      const value = source.get(key);
-      if (value) headers.set(key, value);
-    }
-  }
-  if (!headers.has("host") && !headers.has("x-forwarded-host")) {
-    headers.set("host", "localhost:8080");
-  }
-  return headers;
-}
-
-export type VerificationDispatch = {
-  mailed: boolean;
-  link: string | null;
-};
-
-/** Send the same Better Auth verification link used by client sign-up. */
-export async function sendAccountVerification(
-  email: string,
-  callbackURL = "/desk",
-): Promise<VerificationDispatch> {
-  const address = email.trim().toLowerCase();
-  const { getRequest } = await import("@tanstack/react-start/server");
-  const { auth } = await import("@/lib/auth/server");
-  const incoming = getRequest();
-  await auth.api.sendVerificationEmail({
-    body: { email: address, callbackURL },
-    headers: headersForVerificationSend(incoming?.headers ?? null),
-  });
-  const mailed = Boolean(process.env.RESEND_API_KEY?.trim());
-  return {
-    mailed,
-    link: mailed ? null : lastVerifyLink(address),
-  };
-}
-
 export async function deliverVerification(email: string, url: string) {
   const key = email.trim().toLowerCase();
   links().set(key, url);

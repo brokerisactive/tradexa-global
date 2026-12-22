@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { assertAdmin, assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount, resendAdminVerification } from "@/lib/access.server";
+import { assertAdmin, assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount, sendAdminVerifyCode } from "@/lib/access.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   addNote,
@@ -201,26 +201,7 @@ export const setRole = createServerFn({ method: "POST" })
     return setPersonRole(viewer.userId, data.userId, data.role);
   });
 
-export const createAdmin = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((data: { email: string; name: string; password: string; referrerCode: string }) => {
-    const email = String(data?.email ?? "").trim().toLowerCase();
-    const name = String(data?.name ?? "").trim();
-    const password = String(data?.password ?? "");
-    const referrerCode = String(data?.referrerCode ?? "").trim().toUpperCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
-    if (name.length < 2) throw new Error("Enter a name.");
-    if (password.length < 8) throw new Error("Password must be at least 8 characters.");
-    if (referrerCode.length < 4) throw new Error("Referrer code must be at least 4 characters.");
-    return { email, name, password, referrerCode };
-  })
-  .handler(async ({ context, data }) => {
-    const viewer = await resolveAccess(context.userId);
-    assertTechnician(viewer);
-    return createAdminAccount(data);
-  });
-
-export const resendAdminVerify = createServerFn({ method: "POST" })
+export const sendAdminCode = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((data: { email: string }) => {
     const email = String(data?.email ?? "").trim().toLowerCase();
@@ -230,7 +211,28 @@ export const resendAdminVerify = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     assertTechnician(viewer);
-    return resendAdminVerification(data.email);
+    return sendAdminVerifyCode(data.email);
+  });
+
+export const createAdmin = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { email: string; name: string; password: string; referrerCode: string; verificationCode: string }) => {
+    const email = String(data?.email ?? "").trim().toLowerCase();
+    const name = String(data?.name ?? "").trim();
+    const password = String(data?.password ?? "");
+    const referrerCode = String(data?.referrerCode ?? "").trim().toUpperCase();
+    const verificationCode = String(data?.verificationCode ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
+    if (name.length < 2) throw new Error("Enter a name.");
+    if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+    if (referrerCode.length < 4) throw new Error("Referrer code must be at least 4 characters.");
+    if (!/^\d{6}$/.test(verificationCode)) throw new Error("Enter the 6-digit verification code.");
+    return { email, name, password, referrerCode, verificationCode };
+  })
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    assertTechnician(viewer);
+    return createAdminAccount(data);
   });
 
 export const fundAccount = createServerFn({ method: "POST" })
