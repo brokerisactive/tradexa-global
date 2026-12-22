@@ -651,6 +651,7 @@ export function Desk() {
           </section>
         )}
         {technician && techView === "clients" && (
+          <>
             <div className="mt-6 rounded-xl border border-border bg-surface-2 p-4">
               <h3 className="font-medium">Adjust wallet balance</h3>
               <p className="mt-1 text-xs text-muted">Increase or decrease demo/real balance for users who used your referrer code.</p>
@@ -695,6 +696,7 @@ export function Desk() {
               ))}
             </ul>
           </section>
+          </>
         )}
 
         <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
