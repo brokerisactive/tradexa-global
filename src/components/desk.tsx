@@ -666,7 +666,9 @@ export function Desk() {
                     },
                   });
                   setFlash(res.message || "Wallet adjusted.");
-                  await refresh();
+                  // reload book
+                  const next = await getBook({ data: { clientId, wallet } });
+                  setBook(next);
                 } catch (err: any) {
                   setFlash(err?.message || "Could not adjust wallet.");
                 }
