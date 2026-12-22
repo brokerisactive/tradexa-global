@@ -574,14 +574,6 @@ export function Desk() {
     <main className="min-h-screen bg-bg text-fg">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
         {technician && (
-          <nav className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
-            <button type="button" onClick={() => setTechView("desk")} className={`h-9 rounded-lg px-3 text-sm ${techView === "desk" ? "bg-primary text-primary-fg" : "border border-border"}`}>Trading Desk</button>
-            <button type="button" onClick={() => setTechView("admins")} className={`h-9 rounded-lg px-3 text-sm ${techView === "admins" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage Admin</button>
-            <button type="button" onClick={() => setTechView("clients")} className={`h-9 rounded-lg px-3 text-sm ${techView === "clients" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage User/Client</button>
-          </nav>
-        )}
-
-        {technician && (
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-xl">Non-signal trade rule</h2>
             <p className="mt-1 text-sm text-muted">Applies to trades placed without a signal. Runs continuously in the background.</p>
@@ -726,7 +718,16 @@ export function Desk() {
               </dd>
             </div>
           </dl>
-          <UserButton />
+          <div className="flex flex-wrap items-center gap-2">
+            {technician && (
+              <>
+                <button type="button" onClick={() => setTechView("desk")} className={`h-9 rounded-lg px-3 text-sm ${techView === "desk" ? "bg-primary text-primary-fg" : "border border-border"}`}>Trading Desk</button>
+                <button type="button" onClick={() => setTechView("admins")} className={`h-9 rounded-lg px-3 text-sm ${techView === "admins" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage Admin</button>
+                <button type="button" onClick={() => setTechView("clients")} className={`h-9 rounded-lg px-3 text-sm ${techView === "clients" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage User/Client</button>
+              </>
+            )}
+            <UserButton />
+          </div>
         </header>
 
         <section className="rounded-2xl border border-border bg-surface p-4">
