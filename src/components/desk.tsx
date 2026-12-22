@@ -585,13 +585,28 @@ export function Desk() {
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-xl">Non-signal trade rule</h2>
             <p className="mt-1 text-sm text-muted">Applies to trades placed without a signal. Runs continuously in the background.</p>
-            <form onSubmit={async (e) => { e.preventDefault(); setFlash("Non-signal rule updated (connect form to setNonSignalRule)."); }} className="mt-3 grid gap-2 sm:grid-cols-3">
-              <select className="h-11 rounded-xl border border-border bg-surface-2 px-3">
+            <form onSubmit={async (e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              try {
+                await setNonSignalRule({
+                  data: {
+                    direction: String(fd.get("direction")) as any,
+                    percent: Number(fd.get("percent")),
+                    intervalMinutes: Number(fd.get("interval")),
+                  },
+                });
+                setFlash("Non-signal trade rule saved.");
+              } catch (err: any) {
+                setFlash(err?.message || "Could not save rule.");
+              }
+            }} className="mt-3 grid gap-2 sm:grid-cols-3">
+              <select name="direction" className="h-11 rounded-xl border border-border bg-surface-2 px-3">
                 <option value="increase">Increase</option>
                 <option value="decrease">Decrease</option>
               </select>
-              <input type="number" min="1" max="100" placeholder="Percent" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
-              <input type="number" min="1" placeholder="Interval (minutes)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
+              <input name="percent" type="number" min="1" max="100" placeholder="Percent" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
+              <input name="interval" type="number" min="1" placeholder="Interval (minutes)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
               <button type="submit" className="h-11 rounded-xl bg-primary text-primary-fg sm:col-span-3">Save non-signal rule</button>
             </form>
           </section>
@@ -636,6 +651,36 @@ export function Desk() {
           </section>
         )}
         {technician && techView === "clients" && (
+            <div className="mt-6 rounded-xl border border-border bg-surface-2 p-4">
+              <h3 className="font-medium">Adjust wallet balance</h3>
+              <p className="mt-1 text-xs text-muted">Increase or decrease demo/real balance for users who used your referrer code.</p>
+              <form onSubmit={async (e) => {
+                e.preventDefault();
+                const fd = new FormData(e.currentTarget);
+                try {
+                  const res = await adjustWallet({
+                    data: {
+                      clientId: String(fd.get("clientId")),
+                      wallet: String(fd.get("wallet")) as any,
+                      amount: Number(fd.get("amount")),
+                    },
+                  });
+                  setFlash(res.message || "Wallet adjusted.");
+                  await refresh();
+                } catch (err: any) {
+                  setFlash(err?.message || "Could not adjust wallet.");
+                }
+              }} className="mt-3 grid gap-2 sm:grid-cols-4">
+                <input name="clientId" placeholder="Client ID" className="h-11 rounded-xl border border-border bg-surface px-3" />
+                <select name="wallet" className="h-11 rounded-xl border border-border bg-surface px-3">
+                  <option value="demo">Demo</option>
+                  <option value="real">Real</option>
+                </select>
+                <input name="amount" type="number" step="0.01" placeholder="Amount (+ or -)" className="h-11 rounded-xl border border-border bg-surface px-3" />
+                <button type="submit" className="h-11 rounded-xl bg-primary text-primary-fg">Adjust</button>
+              </form>
+            </div>
+
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-2xl">Manage User/Client</h2>
             <p className="mt-2 text-sm text-muted">View and manage all client accounts.</p>
