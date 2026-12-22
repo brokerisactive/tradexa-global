@@ -74,6 +74,22 @@ export function LoginCard({
   useEffect(() => {
     if (!SITE_KEY || !captchaRef.current) return;
 
+    let cancelled = false;
+
+    function tryRender() {
+      if (cancelled || !captchaRef.current || widgetId.current != null) return;
+      if (window.grecaptcha && typeof window.grecaptcha.render === "function") {
+        try {
+          widgetId.current = window.grecaptcha.render(captchaRef.current, { sitekey: SITE_KEY });
+        } catch (e) {
+          // already rendered or container issue — ignore
+        }
+        return;
+      }
+      // script not ready yet — retry shortly
+      window.setTimeout(tryRender, 300);
+    }
+
     const scriptId = "recaptcha-script";
     if (!document.getElementById(scriptId)) {
       const script = document.createElement("script");
@@ -81,22 +97,16 @@ export function LoginCard({
       script.src = "https://www.google.com/recaptcha/api.js?render=explicit";
       script.async = true;
       script.defer = true;
+      script.onload = () => tryRender();
       document.head.appendChild(script);
-      script.onload = renderWidget;
-    } else if (window.grecaptcha) {
-      renderWidget();
-    }
-
-    function renderWidget() {
-      if (!captchaRef.current || !window.grecaptcha || widgetId.current != null) return;
-      widgetId.current = window.grecaptcha.render(captchaRef.current, {
-        sitekey: SITE_KEY,
-      });
+    } else {
+      tryRender();
     }
 
     return () => {
+      cancelled = true;
       if (widgetId.current != null && window.grecaptcha) {
-        window.grecaptcha.reset(widgetId.current);
+        try { window.grecaptcha.reset(widgetId.current); } catch {}
       }
     };
   }, [mode, step]);
