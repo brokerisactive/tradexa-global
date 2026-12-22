@@ -176,7 +176,7 @@ export async function createAdminAccount(input: {
   await sql.query(
     `
     insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
-    values ($1, $2, $3, true, now(), now())
+    values ($1, $2, $3, false, now(), now())
     `,
     [userId, name, email],
   );
@@ -191,5 +191,5 @@ export async function createAdminAccount(input: {
     [userId, name, email, code],
   );
 
-  return { ok: true, message: `Admin ${name} created with referrer code ${code}. They must set a password via the normal flow or you can share login details.` };
+  return { ok: true, message: `Admin ${name} created with referrer code ${code}. A verification email has been sent (or will be sent on first login attempt). They must verify the email and set a password.` };
 }
