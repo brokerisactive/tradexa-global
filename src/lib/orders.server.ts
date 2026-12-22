@@ -1071,15 +1071,15 @@ export async function fundReal(
 }
 
 export async function publishSignal(
-  input: { symbol: string; name: string; side: Side; conviction: Conviction; note: string | null },
+  input: { symbol: string; name: string; side: Side; conviction: Conviction; note: string | null; ruleDirection?: string | null; rulePercent?: number | null; ruleIntervalMinutes?: number | null },
   viewer: Viewer,
   wallet: WalletKind,
 ): Promise<PlaceResult> {
   const sql = await getSql();
   await sql.query(
     `
-    insert into signals (id, symbol, name, side, conviction, note, author_id, author_name, status)
-    values ($1, $2, $3, $4, $5, $6, $7, $8, 'open')
+    insert into signals (id, symbol, name, side, conviction, note, author_id, author_name, status, rule_direction, rule_percent, rule_interval_minutes)
+    values ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10, $11)
     `,
     [
       crypto.randomUUID(),
@@ -1090,6 +1090,9 @@ export async function publishSignal(
       input.note,
       viewer.userId,
       viewer.name,
+      (input as any).ruleDirection ?? null,
+      (input as any).rulePercent ?? null,
+      (input as any).ruleIntervalMinutes ?? null,
     ],
   );
   return {
