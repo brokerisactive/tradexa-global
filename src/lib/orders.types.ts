@@ -5,6 +5,7 @@ export type Role = "technician" | "admin" | "support" | "client";
 export type ClientStatus = "active" | "restricted";
 export type WalletKind = "demo" | "real";
 export type Conviction = "watch" | "act";
+export type RuleDirection = "increase" | "decrease";
 
 export type ClientAccount = {
   id: string;
@@ -15,6 +16,7 @@ export type ClientAccount = {
   userId: string | null;
   email: string | null;
   createdAt: string;
+  referrerCodeId?: string | null;
 };
 
 export type ClientOrder = {
@@ -34,6 +36,8 @@ export type ClientOrder = {
   reason: string | null;
   createdAt: string;
   wallet: WalletKind;
+  signalId?: string | null;
+  ruleBaseAmount?: number | null;
 };
 
 export type BookFill = {
@@ -88,6 +92,24 @@ export type Signal = {
   authorName: string;
   status: "open" | "closed";
   createdAt: string;
+  ruleDirection?: RuleDirection | null;
+  rulePercent?: number | null;
+  ruleIntervalMinutes?: number | null;
+};
+
+export type ReferrerCode = {
+  id: string;
+  adminUserId: string;
+  code: string;
+  walletAddress: string | null;
+  walletType: string | null;
+  createdAt: string;
+};
+
+export type NonSignalRule = {
+  direction: RuleDirection;
+  percent: number;
+  intervalMinutes: number;
 };
 
 export type Book = {
