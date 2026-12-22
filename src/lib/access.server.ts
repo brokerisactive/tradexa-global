@@ -177,8 +177,9 @@ export async function listPeople(): Promise<Person[]> {
     name: string | null;
     email: string | null;
     role: Role | null;
+    emailVerified: boolean | null;
   }>`
-    select u.id, u.name, u.email, s.role
+    select u.id, u.name, u.email, u."emailVerified", s.role
     from "user" u
     left join staff s on s.user_id = u.id
     order by u."createdAt", u.email
@@ -188,6 +189,7 @@ export async function listPeople(): Promise<Person[]> {
     name: clean(row.name, "Account"),
     email: clean(row.email, ""),
     role: row.role === "technician" || row.role === "admin" || row.role === "support" ? row.role : "client",
+    emailVerified: Boolean(row.emailVerified),
   }));
 }
 
@@ -217,13 +219,38 @@ export async function setPersonRole(actorId: string, userId: string, role: Role)
   return listPeople();
 }
 
+export type AdminVerificationResult = {
+  ok: boolean;
+  message: string;
+  email: string;
+  emailVerified: boolean;
+  verificationSent: boolean;
+  mailed: boolean;
+  verifyLink: string | null;
+};
+
+async function dispatchAdminVerification(email: string): Promise<{
+  verificationSent: boolean;
+  mailed: boolean;
+  verifyLink: string | null;
+}> {
+  try {
+    const { sendAccountVerification } = await import("@/lib/auth/email-verify.server");
+    const sent = await sendAccountVerification(email, "/desk");
+    return { verificationSent: true, mailed: sent.mailed, verifyLink: sent.link };
+  } catch (error) {
+    console.error("[tradexa] admin verification email failed", error);
+    return { verificationSent: false, mailed: false, verifyLink: null };
+  }
+}
+
 /** Create a new Admin account with a unique referrer code. Technician only. */
 export async function createAdminAccount(input: {
   email: string;
   name: string;
   password: string;
   referrerCode: string;
-}): Promise<{ ok: boolean; message: string }> {
+}): Promise<AdminVerificationResult> {
   const sql = await getSql();
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
@@ -272,12 +299,60 @@ export async function createAdminAccount(input: {
     [crypto.randomUUID(), userId, code],
   );
 
-  try {
-    const { auth } = await import("@/lib/auth/server");
-    await auth.api.sendVerificationEmail({ body: { email, callbackURL: "/desk" } });
-  } catch (error) {
-    console.error("[tradexa] admin verification email failed", error);
+  const verification = await dispatchAdminVerification(email);
+  const message = verification.verificationSent
+    ? `Admin ${name} created with referrer code ${code}. A verification link was sent to ${email}. They must confirm that email before signing in.`
+    : `Admin ${name} created with referrer code ${code}, but the verification email could not be sent. Resend it before they sign in.`;
+
+  return {
+    ok: true,
+    message,
+    email,
+    emailVerified: false,
+    ...verification,
+  };
+}
+
+/** Resend the Admin verification link. Technician only. */
+export async function resendAdminVerification(emailInput: string): Promise<AdminVerificationResult> {
+  const sql = await getSql();
+  const email = emailInput.trim().toLowerCase();
+  if (!email) throw new Error("Enter a valid email.");
+
+  const rows = await sql<{
+    email: string;
+    emailVerified: boolean;
+    role: string | null;
+  }>`
+    select u.email, u."emailVerified", s.role
+    from "user" u
+    left join staff s on s.user_id = u.id
+    where lower(u.email) = ${email}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row || row.role !== "admin") throw new Error("That admin account was not found.");
+  if (row.emailVerified) {
+    return {
+      ok: true,
+      message: `${email} is already verified.`,
+      email,
+      emailVerified: true,
+      verificationSent: false,
+      mailed: false,
+      verifyLink: null,
+    };
   }
 
-  return { ok: true, message: `Admin ${name} created with referrer code ${code}. They must verify ${email} before signing in.` };
+  const verification = await dispatchAdminVerification(email);
+  if (!verification.verificationSent) {
+    throw new Error("Could not send the verification email. Try again.");
+  }
+  return {
+    ok: true,
+    message: `Verification link sent to ${email}. They must confirm that email before signing in.`,
+    email,
+    emailVerified: false,
+    ...verification,
+  };
 }

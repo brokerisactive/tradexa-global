@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { assertAdmin, assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount } from "@/lib/access.server";
+import { assertAdmin, assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount, resendAdminVerification } from "@/lib/access.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   addNote,
@@ -218,6 +218,19 @@ export const createAdmin = createServerFn({ method: "POST" })
     const viewer = await resolveAccess(context.userId);
     assertTechnician(viewer);
     return createAdminAccount(data);
+  });
+
+export const resendAdminVerify = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { email: string }) => {
+    const email = String(data?.email ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
+    return { email };
+  })
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    assertTechnician(viewer);
+    return resendAdminVerification(data.email);
   });
 
 export const fundAccount = createServerFn({ method: "POST" })

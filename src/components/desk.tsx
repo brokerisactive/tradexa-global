@@ -10,7 +10,7 @@ import {
 import { Bookmark, BookmarkCheck, Search } from "lucide-react";
 import { getHistory, getQuotes, searchSymbols } from "@/lib/market.functions";
 import type { Bar, Quote, RangeKey, SearchHit } from "@/lib/market-types";
-import { getBook, getNotes, getPeople, getViewer, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, fundAccount, postSignal, retireSignal, createAdmin } from "@/lib/orders.functions";
+import { getBook, getNotes, getPeople, getViewer, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, fundAccount, postSignal, retireSignal, createAdmin, resendAdminVerify } from "@/lib/orders.functions";
 import type { Book, ClientNote, OrderType, Person, Side, Viewer, WalletKind } from "@/lib/orders.types";
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
@@ -127,6 +127,12 @@ export function Desk() {
   const [adminPassword, setAdminPassword] = useState("");
   const [adminCode, setAdminCode] = useState("");
   const [adminBusy, setAdminBusy] = useState(false);
+  const [adminVerify, setAdminVerify] = useState<{
+    email: string;
+    mailed: boolean;
+    sent: boolean;
+  } | null>(null);
+  const [adminResendBusy, setAdminResendBusy] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -581,6 +587,27 @@ export function Desk() {
     }
   }
 
+  async function resendAdminLink(email: string) {
+    setAdminResendBusy(email);
+    setAccountError(null);
+    try {
+      const result = await resendAdminVerify({ data: { email } });
+      setFlash(result.message);
+      setAdminVerify({
+        email: result.email,
+        mailed: result.mailed,
+        sent: result.verificationSent || result.emailVerified,
+      });
+      const rows = await getPeople();
+      setPeople(rows);
+      if (result.emailVerified) setAdminVerify(null);
+    } catch (error) {
+      setAccountError(error instanceof Error ? error.message : "Could not resend verification.");
+    } finally {
+      setAdminResendBusy(null);
+    }
+  }
+
   const visibleOrders = orders.filter((order) => {
     if (blotter === "working") return order.status === "working";
     if (blotter === "client") return order.clientId === (clientId ?? book?.selectedId);
@@ -626,7 +653,7 @@ export function Desk() {
         {technician && techView === "admins" && (
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-2xl">Manage Admin</h2>
-            <p className="mt-2 text-sm text-muted">Create Admin accounts and assign a unique referrer code. Users must enter that code when signing up.</p>
+            <p className="mt-2 text-sm text-muted">Create Admin accounts and assign a unique referrer code. Users must enter that code when signing up. The new admin must confirm their email before they can sign in.</p>
             <form onSubmit={async (e) => {
               e.preventDefault();
               setAdminBusy(true);
@@ -634,6 +661,11 @@ export function Desk() {
               try {
                 const result = await createAdmin({ data: { email: adminEmail, name: adminName, password: adminPassword, referrerCode: adminCode } });
                 setFlash(result.message);
+                setAdminVerify({
+                  email: result.email,
+                  mailed: result.mailed,
+                  sent: result.verificationSent,
+                });
                 setAdminEmail(""); setAdminName(""); setAdminPassword(""); setAdminCode("");
                 const rows = await getPeople();
                 setPeople(rows);
@@ -645,17 +677,54 @@ export function Desk() {
             }} className="mt-4 grid gap-2 sm:grid-cols-2">
               <input value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Admin name" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
               <input type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="Email" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
-              <input type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="Temporary password" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
+              <input type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="Temporary password" minLength={8} className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
               <input value={adminCode} onChange={(e) => setAdminCode(e.target.value)} placeholder="Referrer code (e.g. ADMIN01)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
               <button type="submit" disabled={adminBusy} className="h-11 rounded-xl bg-primary font-medium text-primary-fg sm:col-span-2 disabled:opacity-40">
-                {adminBusy ? "Creating…" : "Create Admin"}
+                {adminBusy ? "Creating…" : "Create Admin & send verification"}
               </button>
             </form>
+            {accountError && <p className="mt-3 text-sm text-down">{accountError}</p>}
+            {flash && <p className="mt-3 text-sm text-up">{flash}</p>}
+            {adminVerify && (
+              <div className="mt-4 grid gap-3 rounded-xl border border-border bg-surface-2 p-4">
+                <p className="text-sm">
+                  Confirm <span className="font-medium">{adminVerify.email}</span> before that admin can open the desk.
+                </p>
+                <p className="text-sm text-muted">
+                  {adminVerify.sent
+                    ? adminVerify.mailed
+                      ? "A verification email was sent. They must open that link, then sign in with the password you set."
+                      : "Verification is pending. Ask them to sign in; the desk will hold them on the verification screen until they confirm the email."
+                    : "The verification email was not sent. Resend it before they sign in."}
+                </p>
+                <button
+                  type="button"
+                  disabled={adminResendBusy === adminVerify.email}
+                  onClick={() => void resendAdminLink(adminVerify.email)}
+                  className="h-11 rounded-xl border border-border text-sm disabled:opacity-40"
+                >
+                  {adminResendBusy === adminVerify.email ? "Sending…" : "Resend link"}
+                </button>
+              </div>
+            )}
             <ul className="mt-6 divide-y divide-border">
               {people.filter(p => p.role === "admin" || p.role === "technician").map(p => (
-                <li key={p.userId} className="flex items-center justify-between py-2 text-sm">
+                <li key={p.userId} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
                   <span>{p.name} · {p.email}</span>
-                  <span className="text-muted">{p.role}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="text-muted">{p.emailVerified ? "Verified" : "Needs verification"}</span>
+                    <span className="text-muted">{p.role}</span>
+                    {p.role === "admin" && !p.emailVerified && (
+                      <button
+                        type="button"
+                        disabled={adminResendBusy === p.email}
+                        onClick={() => void resendAdminLink(p.email)}
+                        className="h-9 rounded-lg border border-border px-3 text-xs disabled:opacity-40"
+                      >
+                        {adminResendBusy === p.email ? "Sending…" : "Resend"}
+                      </button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>

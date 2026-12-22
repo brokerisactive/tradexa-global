@@ -213,7 +213,7 @@ export function LoginCard({
       if (result.error) {
         const message = result.error.message || "Those details did not match.";
         if (/verif/i.test(message)) {
-          await holdForVerify(identifier.trim());
+          await holdForVerify(resolved.email);
           throw new Error("Verify that email before signing in.");
         }
         throw new Error(message);

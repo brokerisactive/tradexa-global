@@ -80,6 +80,7 @@ export type Person = {
   name: string;
   email: string;
   role: Role;
+  emailVerified: boolean;
 };
 
 export type Signal = {
