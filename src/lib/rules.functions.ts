@@ -2,18 +2,41 @@ import { createServerFn } from "@tanstack/react-start";
 import { assertAdmin, assertTechnician, resolveAccess } from "@/lib/access.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import type { RuleDirection, WalletKind } from "@/lib/orders.types";
+import type { NonSignalRule, ReferrerCode, RuleDirection, WalletKind } from "@/lib/orders.types";
+
+type ReferrerRow = {
+  id: string;
+  admin_user_id: string;
+  code: string;
+  wallet_address: string | null;
+  wallet_type: string | null;
+  created_at: Date | string;
+};
+
+function mapReferrer(row: ReferrerRow): ReferrerCode {
+  const created = row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at);
+  return {
+    id: row.id,
+    adminUserId: row.admin_user_id,
+    code: row.code,
+    walletAddress: row.wallet_address,
+    walletType: row.wallet_type,
+    createdAt: created,
+  };
+}
 
 export const listReferrerCodes = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .handler(async ({ context }): Promise<ReferrerCode[]> => {
     const viewer = await resolveAccess(context.userId);
     const sql = await getSql();
     if (viewer.role === "technician") {
-      return sql`select id, admin_user_id, code, wallet_address, wallet_type, created_at from referrer_codes order by created_at desc`;
+      const rows = await sql<ReferrerRow>`select id, admin_user_id, code, wallet_address, wallet_type, created_at from referrer_codes order by created_at desc`;
+      return rows.map(mapReferrer);
     }
     if (viewer.role === "admin") {
-      return sql`select id, admin_user_id, code, wallet_address, wallet_type, created_at from referrer_codes where admin_user_id = ${viewer.userId} order by created_at desc`;
+      const rows = await sql<ReferrerRow>`select id, admin_user_id, code, wallet_address, wallet_type, created_at from referrer_codes where admin_user_id = ${viewer.userId} order by created_at desc`;
+      return rows.map(mapReferrer);
     }
     return [];
   });
@@ -124,10 +147,18 @@ export const setNonSignalRule = createServerFn({ method: "POST" })
 
 export const getNonSignalRule = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+  .handler(async ({ context }): Promise<NonSignalRule | null> => {
     const viewer = await resolveAccess(context.userId);
     assertTechnician(viewer);
     const sql = await getSql();
-    const rows = await sql`select direction, percent, interval_minutes from non_signal_rule where id = 'default'`;
-    return rows[0] ?? null;
+    const rows = await sql<{ direction: RuleDirection; percent: number | string; interval_minutes: number | string }>`
+      select direction, percent, interval_minutes from non_signal_rule where id = 'default'
+    `;
+    const row = rows[0];
+    if (!row?.direction) return null;
+    return {
+      direction: row.direction,
+      percent: Number(row.percent),
+      intervalMinutes: Number(row.interval_minutes),
+    };
   });

@@ -67,6 +67,10 @@ export const claimDesk = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => claimStaff(context.userId));
 
+export const getViewer = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => resolveAccess(context.userId));
+
 export const getBook = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator((data: { clientId?: string | null; wallet?: WalletKind } | undefined) => {

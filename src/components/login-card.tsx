@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { GROK_PROVIDERS, authClient, signIn } from "@/lib/auth/client";
 import { peekVerifyLink } from "@/lib/auth/verify.functions";
 import { verifyRecaptcha } from "@/lib/auth/captcha.functions";
+import { checkReferrerCode, resolveLoginEmail, saveSignupReferrer } from "@/lib/auth/login.functions";
+import { isTechnicianIdentity } from "@/lib/technician-identity";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
@@ -139,10 +141,17 @@ export function LoginCard({
     try {
       const token = await getCaptchaToken();
       await verifyRecaptcha({ data: { token } });
-      if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || !referrerCode.trim()) {
+      const technicianSignup = isTechnicianIdentity({
+        email: email.trim(),
+        firstName: firstName.trim(),
+        surname: surname.trim(),
+        name: `${firstName.trim()} ${surname.trim()}`,
+      });
+      if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || (!technicianSignup && !referrerCode.trim())) {
         setError("Please fill all required fields, including the Referrer Code.");
         return;
       }
+      if (!technicianSignup) await checkReferrerCode({ data: { code: referrerCode.trim() } });
       setStep(2);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Verification failed.");
@@ -176,6 +185,9 @@ export function LoginCard({
         referrerCode: referrerCode.trim(),
       } as any);
       if (result.error) throw new Error(result.error.message || "Could not create that account.");
+      if (referrerCode.trim()) {
+        await saveSignupReferrer({ data: { email: email.trim(), code: referrerCode.trim() } });
+      }
       await holdForVerify(email.trim());
       setStep(3);
     } catch (caught) {
@@ -192,8 +204,9 @@ export function LoginCard({
     try {
       const token = await getCaptchaToken();
       await verifyRecaptcha({ data: { token } });
+      const resolved = await resolveLoginEmail({ data: { identifier: identifier.trim() } });
       const result = await authClient.signIn.email({
-        email: identifier.trim(),
+        email: resolved.email,
         password,
         callbackURL: "/desk",
       });

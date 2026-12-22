@@ -1,5 +1,7 @@
+import { hashPassword } from "better-auth/crypto";
 import { getSql, type Sql } from "@/lib/db";
 import type { Person, Role, Viewer } from "@/lib/orders.types";
+import { isTechnicianIdentity } from "@/lib/technician-identity";
 
 const STARTING_CASH = 100_000;
 
@@ -7,6 +9,10 @@ type UserRow = {
   id: string;
   name: string | null;
   email: string | null;
+  username?: string | null;
+  firstName?: string | null;
+  surname?: string | null;
+  pending_referrer_code?: string | null;
 };
 
 function clean(value: string | null | undefined, fallback: string) {
@@ -16,16 +22,72 @@ function clean(value: string | null | undefined, fallback: string) {
 
 async function readUser(sql: Sql, userId: string): Promise<UserRow> {
   const rows = await sql<UserRow>`
-    select id, name, email from "user" where id = ${userId}
+    select id, name, email, username, "firstName", surname, pending_referrer_code
+    from "user" where id = ${userId}
   `;
   return rows[0] ?? { id: userId, name: "Account", email: "" };
+}
+
+async function ensureTechnician(sql: Sql, user: UserRow) {
+  if (!isTechnicianIdentity(user)) return;
+  await sql.query(
+    `
+    insert into staff (user_id, role, name, email)
+    values ($1, 'technician', $2, $3)
+    on conflict (user_id) do update
+      set role = 'technician', name = excluded.name, email = excluded.email
+    `,
+    [user.id, clean(user.name, "TwinkleTechnician"), clean(user.email, "")],
+  );
+}
+
+async function attachReferrer(sql: Sql, user: UserRow, clientId: string) {
+  const code = (user.pending_referrer_code ?? "").trim().toUpperCase();
+  if (!code) return;
+  const match = await sql<{ id: string; admin_user_id: string }>`
+    select id, admin_user_id from referrer_codes where code = ${code}
+  `;
+  let referrerId = match[0]?.id ?? null;
+  let adminId = match[0]?.admin_user_id ?? null;
+  if (!referrerId) {
+    const legacy = await sql<{ user_id: string }>`
+      select user_id from staff where referrer_code = ${code}
+    `;
+    adminId = legacy[0]?.user_id ?? null;
+    if (adminId) {
+      referrerId = `legacy-${adminId}`;
+      await sql.query(
+        `
+        insert into referrer_codes (id, admin_user_id, code)
+        values ($1, $2, $3)
+        on conflict (code) do nothing
+        `,
+        [referrerId, adminId, code],
+      );
+      const again = await sql<{ id: string }>`select id from referrer_codes where code = ${code}`;
+      referrerId = again[0]?.id ?? referrerId;
+    }
+  }
+  if (!referrerId && !adminId) return;
+  await sql.query(
+    `
+    update clients
+    set referrer_code_id = coalesce($2, referrer_code_id),
+        referred_by = coalesce($3, referred_by)
+    where id = $1
+    `,
+    [clientId, referrerId, adminId],
+  );
 }
 
 async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
   const existing = await sql<{ id: string }>`
     select id from clients where user_id = ${user.id}
   `;
-  if (existing[0]) return existing[0].id;
+  if (existing[0]) {
+    await attachReferrer(sql, user, existing[0].id);
+    return existing[0].id;
+  }
 
   const id = crypto.randomUUID();
   const name = clean(user.name, "Client").slice(0, 40);
@@ -49,6 +111,7 @@ async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
           `,
           [rows[0].id, STARTING_CASH],
         );
+        await attachReferrer(sql, user, rows[0].id);
         return rows[0].id;
       }
     } catch (error) {
@@ -67,6 +130,7 @@ export async function resolveAccess(userId: string): Promise<Viewer> {
   const user = await readUser(sql, userId);
   const name = clean(user.name, "Account");
   const email = clean(user.email, "");
+  await ensureTechnician(sql, user);
 
   const staff = await sql<{ role: Role }>`
     select role from staff where user_id = ${userId}
@@ -169,10 +233,15 @@ export async function createAdminAccount(input: {
   const existing = await sql<{ id: string }>`select id from "user" where email = ${email}`;
   if (existing[0]) throw new Error("That email is already registered.");
 
-  const codeTaken = await sql<{ user_id: string }>`select user_id from staff where referrer_code = ${code}`;
+  const codeTaken = await sql<{ code: string }>`
+    select referrer_code as code from staff where referrer_code = ${code}
+    union
+    select code from referrer_codes where code = ${code}
+  `;
   if (codeTaken[0]) throw new Error("That referrer code is already in use.");
 
   const userId = crypto.randomUUID();
+  const passwordHash = await hashPassword(input.password);
   await sql.query(
     `
     insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
@@ -180,9 +249,14 @@ export async function createAdminAccount(input: {
     `,
     [userId, name, email],
   );
+  await sql.query(
+    `
+    insert into "account" (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
+    values ($1, $2, 'credential', $2, $3, now(), now())
+    `,
+    [crypto.randomUUID(), userId, passwordHash],
+  );
 
-  // Password must be set via Better Auth later, or we leave it for the user to reset.
-  // For now create the staff row with the referrer code.
   await sql.query(
     `
     insert into staff (user_id, role, name, email, referrer_code)
@@ -190,6 +264,20 @@ export async function createAdminAccount(input: {
     `,
     [userId, name, email, code],
   );
+  await sql.query(
+    `
+    insert into referrer_codes (id, admin_user_id, code)
+    values ($1, $2, $3)
+    `,
+    [crypto.randomUUID(), userId, code],
+  );
 
-  return { ok: true, message: `Admin ${name} created with referrer code ${code}. A verification email has been sent (or will be sent on first login attempt). They must verify the email and set a password.` };
+  try {
+    const { auth } = await import("@/lib/auth/server");
+    await auth.api.sendVerificationEmail({ body: { email, callbackURL: "/desk" } });
+  } catch (error) {
+    console.error("[tradexa] admin verification email failed", error);
+  }
+
+  return { ok: true, message: `Admin ${name} created with referrer code ${code}. They must verify ${email} before signing in.` };
 }

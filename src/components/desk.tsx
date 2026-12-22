@@ -10,8 +10,8 @@ import {
 import { Bookmark, BookmarkCheck, Search } from "lucide-react";
 import { getHistory, getQuotes, searchSymbols } from "@/lib/market.functions";
 import type { Bar, Quote, RangeKey, SearchHit } from "@/lib/market-types";
-import { getBook, getNotes, getPeople, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, fundAccount, postSignal, retireSignal, createAdmin } from "@/lib/orders.functions";
-import type { Book, ClientNote, OrderType, Person, Side, WalletKind } from "@/lib/orders.types";
+import { getBook, getNotes, getPeople, getViewer, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, fundAccount, postSignal, retireSignal, createAdmin } from "@/lib/orders.functions";
+import type { Book, ClientNote, OrderType, Person, Side, Viewer, WalletKind } from "@/lib/orders.types";
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
 import { listReferrerCodes, createReferrerCode, updateReferrerCode, adjustWallet, setNonSignalRule, getNonSignalRule } from "@/lib/rules.functions";
@@ -84,6 +84,7 @@ export function Desk() {
 
   const [ready, setReady] = useState(false);
   const [book, setBook] = useState<Book | null>(null);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
   const [bookError, setBookError] = useState<string | null>(null);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -139,11 +140,28 @@ export function Desk() {
 
   useEffect(() => {
     let live = true;
+    async function loadViewer() {
+      try {
+        const next = await getViewer();
+        if (live) setViewer(next);
+      } catch {
+        if (live) setViewer(null);
+      }
+    }
+    void loadViewer();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
     async function load() {
       try {
         const next = await getBook({ data: { clientId, wallet } });
         if (!live) return;
         setBook(next);
+        setViewer(next.viewer);
         setBookError(null);
       } catch (error) {
         if (!live) return;
@@ -163,9 +181,10 @@ export function Desk() {
   const clients = book?.clients ?? [];
   const selectedClient =
     clients.find((client) => client.id === (clientId ?? book?.selectedId)) ?? null;
-  const technician = book?.viewer.role === "technician";
-  const staff = technician || book?.viewer.role === "admin" || book?.viewer.role === "support";
-  const admin = technician || book?.viewer.role === "admin";
+  const role = viewer?.role ?? book?.viewer.role;
+  const technician = role === "technician";
+  const staff = technician || role === "admin" || role === "support";
+  const admin = technician || role === "admin";
   const visibleClients = clients.filter((client) => {
     const q = lookup.trim().toLowerCase();
     if (!q) return true;
@@ -573,7 +592,7 @@ export function Desk() {
   return (
     <main className="min-h-screen bg-bg text-fg">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
-        {technician && (
+        {technician && techView === "desk" && (
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-xl">Non-signal trade rule</h2>
             <p className="mt-1 text-sm text-muted">Applies to trades placed without a signal. Runs continuously in the background.</p>
@@ -725,6 +744,11 @@ export function Desk() {
                 <button type="button" onClick={() => setTechView("admins")} className={`h-9 rounded-lg px-3 text-sm ${techView === "admins" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage Admin</button>
                 <button type="button" onClick={() => setTechView("clients")} className={`h-9 rounded-lg px-3 text-sm ${techView === "clients" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage User/Client</button>
               </>
+            )}
+            {role && role !== "client" && (
+              <span className="rounded-lg border border-border px-2 py-1 text-xs tracking-wide text-muted uppercase">
+                {role}
+              </span>
             )}
             <UserButton />
           </div>
@@ -1391,6 +1415,7 @@ export function Desk() {
                       onChange={(event) => void changeRole(person.userId, event.target.value as Person["role"])}
                       className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm"
                     >
+                      <option value="technician">TwinkleTechnician</option>
                       <option value="admin">Admin</option>
                       <option value="support">Customer care</option>
                       <option value="client">Client</option>
