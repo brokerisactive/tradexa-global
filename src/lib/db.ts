@@ -85,6 +85,39 @@ function toSql(run: Run): Sql {
   return sql;
 }
 
+const MIGRATE_LOCK = 7420019;
+
+async function applyPendingMigrations(
+  query: (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>,
+  exec: (text: string) => Promise<void>,
+) {
+  const migrations = import.meta.glob("/migrations/*.sql", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  await query(
+    "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
+  );
+  const doneRows = await query("select name from _migrations");
+  const done = doneRows.rows.map((row) => String(row.name));
+  for (const { name, path } of pendingMigrations(Object.keys(migrations), done)) {
+    await exec("BEGIN");
+    try {
+      await exec(migrations[path]);
+      await query("insert into _migrations (name) values ($1)", [name]);
+      await exec("COMMIT");
+    } catch (error) {
+      try {
+        await exec("ROLLBACK");
+      } catch {
+        // Keep the original migration error.
+      }
+      throw error;
+    }
+  }
+}
+
 function createNeonSql(): Promise<Sql> {
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
@@ -94,6 +127,25 @@ function createNeonSql(): Promise<Sql> {
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
     const pool = new Pool({ connectionString: databaseUrl });
+    const client = await pool.connect();
+    try {
+      // Build-time `npm run db:migrate` can skip when DATABASE_URL is missing
+      // from the Vercel build env. Apply the same files here so production
+      // schema (including the technician role) cannot lag the deployed code.
+      await client.query("select pg_advisory_lock($1)", [MIGRATE_LOCK]);
+      try {
+        await applyPendingMigrations(
+          (text, params) => client.query(text, params),
+          async (text) => {
+            await client.query(text);
+          },
+        );
+      } finally {
+        await client.query("select pg_advisory_unlock($1)", [MIGRATE_LOCK]);
+      }
+    } finally {
+      client.release();
+    }
     return toSql(async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];
@@ -214,13 +266,12 @@ export async function getPglite(): Promise<import("@electric-sql/pglite").PGlite
  *
  * - **PGLite** (preview / no `DATABASE_URL`): open the in-memory DB and apply
  *   `migrations/*.sql`. Idempotent — concurrent callers share one promise.
- * - **Neon**: no-op (pool is created lazily on first query).
+ * - **Neon**: open the pool and apply pending `migrations/*.sql`.
  *
  * Vite `configureServer` awaits this at dev startup; production imports of this
  * module kick it off immediately (see bottom of file).
  */
 export function ensureDbReady(): Promise<void> {
-  if (dbSource !== "pglite") return Promise.resolve();
   return getSql().then(() => undefined);
 }
 
