@@ -14,7 +14,7 @@ import {
   publishSignal,
   setClientStatus,
 } from "@/lib/orders.server";
-import type { ClientStatus, Conviction, OrderType, Role, Side, WalletKind } from "@/lib/orders.types";
+import type { ClientStatus, Conviction, OrderType, Role, Side, WalletKind, RuleDirection } from "@/lib/orders.types";
 
 const SYMBOL = /^[A-Z0-9.^][A-Z0-9.\-=^]{0,15}$/;
 const CLIENT_ID = /^[a-z0-9-]{2,40}$/i;
@@ -239,18 +239,42 @@ export const postSignal = createServerFn({ method: "POST" })
     conviction: Conviction;
     note?: string | null;
     wallet?: WalletKind;
+    ruleDirection?: RuleDirection | null;
+    rulePercent?: number | null;
+    ruleIntervalMinutes?: number | null;
   }) => {
     const symbol = cleanSymbol(data?.symbol);
     const side: Side = data?.side === "sell" ? "sell" : "buy";
     const conviction: Conviction = data?.conviction === "act" ? "act" : "watch";
     const note = String(data?.note ?? "").trim().slice(0, 240) || null;
-    return { symbol, side, conviction, note, wallet: cleanWallet(data?.wallet) };
+    let ruleDirection: RuleDirection | null = null;
+    let rulePercent: number | null = null;
+    let ruleIntervalMinutes: number | null = null;
+    if (data.ruleDirection === "increase" || data.ruleDirection === "decrease") {
+      ruleDirection = data.ruleDirection;
+      const p = Number(data.rulePercent);
+      const i = Number(data.ruleIntervalMinutes);
+      if (!Number.isFinite(p) || p < 1 || p > 100) throw new Error("Rule percent must be 1–100.");
+      if (!Number.isFinite(i) || i < 1) throw new Error("Rule interval must be at least 1 minute.");
+      rulePercent = p;
+      ruleIntervalMinutes = i;
+    }
+    return { symbol, side, conviction, note, wallet: cleanWallet(data?.wallet), ruleDirection, rulePercent, ruleIntervalMinutes };
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     assertStaff(viewer);
     return publishSignal(
-      { symbol: data.symbol, name: data.symbol, side: data.side, conviction: data.conviction, note: data.note },
+      {
+        symbol: data.symbol,
+        name: data.symbol,
+        side: data.side,
+        conviction: data.conviction,
+        note: data.note,
+        ruleDirection: data.ruleDirection,
+        rulePercent: data.rulePercent,
+        ruleIntervalMinutes: data.ruleIntervalMinutes,
+      },
       viewer,
       data.wallet,
     );
