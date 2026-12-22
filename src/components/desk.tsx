@@ -14,6 +14,7 @@ import { getBook, getNotes, getPeople, openAccount, pullOrder, setAccountStatus,
 import type { Book, ClientNote, OrderType, Person, Side, WalletKind } from "@/lib/orders.types";
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
+import { listReferrerCodes, createReferrerCode, updateReferrerCode, adjustWallet, setNonSignalRule, getNonSignalRule } from "@/lib/rules.functions";
 
 const RANGES: { key: RangeKey; label: string }[] = [
   { key: "5d", label: "5D" },
@@ -578,6 +579,22 @@ export function Desk() {
             <button type="button" onClick={() => setTechView("admins")} className={`h-9 rounded-lg px-3 text-sm ${techView === "admins" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage Admin</button>
             <button type="button" onClick={() => setTechView("clients")} className={`h-9 rounded-lg px-3 text-sm ${techView === "clients" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage User/Client</button>
           </nav>
+        )}
+
+        {technician && (
+          <section className="rounded-2xl border border-border bg-surface p-5">
+            <h2 className="font-display text-xl">Non-signal trade rule</h2>
+            <p className="mt-1 text-sm text-muted">Applies to trades placed without a signal. Runs continuously in the background.</p>
+            <form onSubmit={async (e) => { e.preventDefault(); setFlash("Non-signal rule updated (connect form to setNonSignalRule)."); }} className="mt-3 grid gap-2 sm:grid-cols-3">
+              <select className="h-11 rounded-xl border border-border bg-surface-2 px-3">
+                <option value="increase">Increase</option>
+                <option value="decrease">Decrease</option>
+              </select>
+              <input type="number" min="1" max="100" placeholder="Percent" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
+              <input type="number" min="1" placeholder="Interval (minutes)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
+              <button type="submit" className="h-11 rounded-xl bg-primary text-primary-fg sm:col-span-3">Save non-signal rule</button>
+            </form>
+          </section>
         )}
 
         {technician && techView === "admins" && (
