@@ -76,7 +76,13 @@ function messageOf(error: unknown) {
   return "The order book is unavailable right now.";
 }
 
-export function Desk() {
+export function Desk({
+  initialWallet = "demo",
+  clientChrome = false,
+}: {
+  initialWallet?: WalletKind;
+  clientChrome?: boolean;
+} = {}) {
   const watchlist = usePortfolio((s) => s.watchlist);
   const selected = usePortfolio((s) => s.selected);
   const select = usePortfolio((s) => s.select);
@@ -114,7 +120,11 @@ export function Desk() {
   const [noting, setNoting] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [roleBusy, setRoleBusy] = useState<string | null>(null);
-  const [wallet, setWallet] = useState<WalletKind>("demo");
+  const [wallet, setWallet] = useState<WalletKind>(initialWallet);
+
+  useEffect(() => {
+    setWallet(initialWallet);
+  }, [initialWallet]);
   const [fundAmount, setFundAmount] = useState("1000");
   const [funding, setFunding] = useState(false);
   const [signalSide, setSignalSide] = useState<Side>("buy");
@@ -609,8 +619,8 @@ export function Desk() {
   const stroke = quote && quote.change < 0 ? "var(--color-down)" : "var(--color-up)";
 
   return (
-    <main className="min-h-screen bg-bg text-fg">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
+    <main className={clientChrome ? "bg-bg text-fg" : "min-h-screen bg-bg text-fg"}>
+      <div className={`mx-auto flex w-full max-w-6xl flex-col gap-4 ${clientChrome ? "py-1" : "px-4 py-5 sm:px-6"}`}>
         {technician && techView === "desk" && (
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-xl">Non-signal trade rule</h2>
@@ -760,9 +770,16 @@ export function Desk() {
         )}
 
         <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
-          <a href="/" className="flex min-w-0 items-center gap-3">
-            <img src="/logo.png" alt="Tradexa Global" className="h-12 w-auto max-w-[220px] object-contain sm:h-14" />
-          </a>
+          {clientChrome ? (
+            <div>
+              <p className="text-xs font-medium tracking-widest text-primary uppercase">Trading Desk</p>
+              <h1 className="font-display text-2xl">Place and manage orders</h1>
+            </div>
+          ) : (
+            <a href="/" className="flex min-w-0 items-center gap-3">
+              <img src="/logo.png" alt="Tradexa Global" className="h-12 w-auto max-w-[220px] object-contain sm:h-14" />
+            </a>
+          )}
           <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:gap-8 sm:text-right">
             <div>
               <dt className="text-xs text-muted">

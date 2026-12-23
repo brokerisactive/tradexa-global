@@ -12,7 +12,8 @@ Paper trading desk with live quotes, demo and real books, and signal-based tradi
 
 - `/` — public FX homepage.
 - `/login` — one sign-in.
-- `/desk` — the trading desk.
+- `/dashboard` — customer landing page after a client signs in.
+- `/desk` — the trading desk. Staff still land here after sign-in.
 
 ## Stack
 

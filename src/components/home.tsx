@@ -347,10 +347,10 @@ export function HomePage() {
             ) : user ? (
               <>
                 <Link
-                  to="/desk"
+                  to="/dashboard"
                   className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg"
                 >
-                  Open desk
+                  Open account
                 </Link>
                 <button
                   type="button"

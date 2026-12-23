@@ -6,6 +6,7 @@ import {
   cancelOrder,
   closeSignal,
   fundReal,
+  withdrawReal,
   listNotes,
   loadBook,
   openClient,
@@ -248,6 +249,21 @@ export const fundAccount = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     return fundReal(data.clientId, data.amount, viewer, data.wallet);
+  });
+
+export const withdrawAccount = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string; amount: number }) => {
+    const clientId = cleanClientId(data?.clientId);
+    const amount = Number(data?.amount);
+    if (!Number.isFinite(amount) || amount < 10 || amount > 1_000_000) {
+      throw new Error("Withdraw between $10 and $1,000,000.");
+    }
+    return { clientId, amount: Math.round(amount * 100) / 100 };
+  })
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return withdrawReal(data.clientId, data.amount, viewer);
   });
 
 export const postSignal = createServerFn({ method: "POST" })

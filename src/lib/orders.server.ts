@@ -1,4 +1,5 @@
 import { getSql, type Sql } from "@/lib/db";
+import { signalVisibleToClient } from "@/lib/dashboard-math";
 import { fetchQuote, fetchQuotes } from "@/lib/market.server";
 import type {
   Book,
@@ -220,7 +221,7 @@ async function readBook(
     )
     .filter((fill) => (locked ? fill.clientId === locked : true));
 
-  const signals = await listSignals(sql);
+  const signals = await listSignals(sql, viewer, selected.id);
 
   return {
     selectedId: selected.id,
@@ -249,7 +250,7 @@ async function ensureWallets(sql: Sql, clientId: string) {
   );
 }
 
-async function listSignals(sql: Sql): Promise<Signal[]> {
+async function listSignals(sql: Sql, viewer: Viewer, clientId: string): Promise<Signal[]> {
   const rows = await sql<{
     id: string;
     symbol: string;
@@ -257,27 +258,61 @@ async function listSignals(sql: Sql): Promise<Signal[]> {
     side: Side;
     conviction: Conviction;
     note: string | null;
+    author_id: string | null;
     author_name: string;
     status: "open" | "closed";
     created_at: Date | string;
+    author_role: string | null;
   }>`
-    select id, symbol, name, side, conviction, note, author_name, status, created_at
-    from signals
-    where status = 'open'
-    order by created_at desc
-    limit 12
+    select
+      s.id, s.symbol, s.name, s.side, s.conviction, s.note, s.author_id, s.author_name,
+      s.status, s.created_at, st.role as author_role
+    from signals s
+    left join staff st on st.user_id = s.author_id
+    where s.status = 'open'
+    order by s.created_at desc
+    limit 24
   `;
-  return rows.map((row) => ({
-    id: row.id,
-    symbol: row.symbol,
-    name: row.name,
-    side: row.side,
-    conviction: row.conviction,
-    note: row.note,
-    authorName: row.author_name,
-    status: row.status,
-    createdAt: stamp(row.created_at),
-  }));
+
+  let referredBy: string | null = null;
+  if (viewer.role === "client") {
+    const referral = await sql<{ referred_by: string | null; admin_user_id: string | null }>`
+      select c.referred_by, rc.admin_user_id
+      from clients c
+      left join referrer_codes rc on rc.id = c.referrer_code_id
+      where c.id = ${clientId}
+    `;
+    referredBy = referral[0]?.admin_user_id ?? referral[0]?.referred_by ?? null;
+  }
+
+  return rows
+    .filter((row) => {
+      if (viewer.role !== "client") return true;
+      const authorRole =
+        row.author_role === "technician" ||
+        row.author_role === "admin" ||
+        row.author_role === "support" ||
+        row.author_role === "client"
+          ? row.author_role
+          : null;
+      return signalVisibleToClient({
+        authorId: row.author_id,
+        authorRole,
+        referredBy,
+      });
+    })
+    .slice(0, 12)
+    .map((row) => ({
+      id: row.id,
+      symbol: row.symbol,
+      name: row.name,
+      side: row.side,
+      conviction: row.conviction,
+      note: row.note,
+      authorName: row.author_name,
+      status: row.status,
+      createdAt: stamp(row.created_at),
+    }));
 }
 
 async function sweepWorking(sql: Sql) {
@@ -1059,13 +1094,47 @@ export async function fundReal(
   );
   if (!rows[0]) return failed("No real wallet on that account.", await readBook(sql, clientId, false, viewer, wallet));
   await sql.query(
-    `insert into deposits (id, client_id, amount) values ($1, $2, $3)`,
+    `insert into deposits (id, client_id, amount, kind, status, wallet) values ($1, $2, $3, 'deposit', 'completed', 'real')`,
     [crypto.randomUUID(), clientId, amount],
   );
   return {
     ok: true,
     reason: null,
     message: `Credited ${money(amount)} to the real wallet.`,
+    book: await readBook(sql, clientId, false, viewer, "real"),
+  };
+}
+
+export async function withdrawReal(
+  clientId: string,
+  amount: number,
+  viewer: Viewer,
+): Promise<PlaceResult> {
+  const sql = await getSql();
+  if (viewer.role === "client" && clientId !== viewer.clientId) {
+    return failed("That account is not yours.", await readBook(sql, viewer.clientId, false, viewer, "real"));
+  }
+  await ensureWallets(sql, clientId);
+  const rows = await sql.query<{ cash: number | string }>(
+    `
+    update wallets
+    set cash = cash - $2
+    where client_id = $1 and kind = 'real' and cash + 0.0001 >= $2
+    returning cash
+    `,
+    [clientId, amount],
+  );
+  if (!rows[0]) {
+    return failed("Not enough cash in the real wallet.", await readBook(sql, clientId, false, viewer, "real"));
+  }
+  await sql.query(
+    `insert into deposits (id, client_id, amount, kind, status, wallet) values ($1, $2, $3, 'withdrawal', 'completed', 'real')`,
+    [crypto.randomUUID(), clientId, amount],
+  );
+  return {
+    ok: true,
+    reason: null,
+    message: `Withdrew ${money(amount)} from the real wallet.`,
     book: await readBook(sql, clientId, false, viewer, "real"),
   };
 }

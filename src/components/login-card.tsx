@@ -4,6 +4,7 @@ import { peekVerifyLink } from "@/lib/auth/verify.functions";
 import { verifyRecaptcha } from "@/lib/auth/captcha.functions";
 import { checkReferrerCode, resolveLoginEmail, saveSignupReferrer } from "@/lib/auth/login.functions";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
+import { AFTER_AUTH_PATH } from "@/lib/post-login";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
@@ -183,6 +184,7 @@ export function LoginCard({
         phone: phone.trim(),
         username,
         referrerCode: referrerCode.trim(),
+        callbackURL: AFTER_AUTH_PATH,
       } as any);
       if (result.error) throw new Error(result.error.message || "Could not create that account.");
       if (referrerCode.trim()) {
@@ -208,7 +210,7 @@ export function LoginCard({
       const result = await authClient.signIn.email({
         email: resolved.email,
         password,
-        callbackURL: "/desk",
+        callbackURL: AFTER_AUTH_PATH,
       });
       if (result.error) {
         const message = result.error.message || "Those details did not match.";
@@ -231,7 +233,7 @@ export function LoginCard({
     setBusy(true);
     setError(null);
     try {
-      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: "/desk" });
+      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: AFTER_AUTH_PATH });
       await holdForVerify(pendingEmail);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not resend.");
@@ -289,7 +291,7 @@ export function LoginCard({
             key={provider.providerId}
             type="button"
             onClick={() => {
-              void signIn(provider.providerId, { callbackURL: "/desk" });
+              void signIn(provider.providerId, { callbackURL: AFTER_AUTH_PATH });
             }}
             className="h-11 rounded-xl border border-border text-sm hover:bg-surface-2"
           >

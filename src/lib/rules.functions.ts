@@ -119,6 +119,16 @@ export const adjustWallet = createServerFn({ method: "POST" })
       `update wallets set cash = cash + $1 where client_id = $2 and kind = $3`,
       [data.amount, data.clientId, data.wallet],
     );
+    await sql.query(
+      `insert into deposits (id, client_id, amount, kind, status, wallet) values ($1, $2, $3, $4, 'completed', $5)`,
+      [
+        crypto.randomUUID(),
+        data.clientId,
+        Math.abs(data.amount),
+        data.amount < 0 ? "withdrawal" : "deposit",
+        data.wallet,
+      ],
+    );
     return { ok: true, message: `Adjusted ${data.wallet} wallet by $${data.amount}` };
   });
 

@@ -1,0 +1,73 @@
+import type { DashboardPosition, DashboardWallet, SignalAudience } from "@/lib/dashboard.types";
+import type { WalletKind } from "@/lib/orders.types";
+
+export function markPrice(symbol: string, avgPrice: number, quotes: Record<string, { price: number } | undefined>) {
+  const last = quotes[symbol]?.price;
+  return last != null && Number.isFinite(last) ? last : avgPrice;
+}
+
+export function walletEquity(
+  wallet: DashboardWallet,
+  positions: DashboardPosition[],
+  quotes: Record<string, { price: number } | undefined>,
+) {
+  return (
+    wallet.cash +
+    positions
+      .filter((holding) => holding.wallet === wallet.kind)
+      .reduce((sum, holding) => sum + holding.shares * markPrice(holding.symbol, holding.avgPrice, quotes), 0)
+  );
+}
+
+export function walletOpenPnl(
+  wallet: WalletKind,
+  positions: DashboardPosition[],
+  quotes: Record<string, { price: number } | undefined>,
+) {
+  return positions
+    .filter((holding) => holding.wallet === wallet)
+    .reduce((sum, holding) => {
+      const last = quotes[holding.symbol]?.price;
+      if (last == null) return sum;
+      return sum + holding.shares * (last - holding.avgPrice);
+    }, 0);
+}
+
+export function totalBalance(demo: DashboardWallet, real: DashboardWallet) {
+  return demo.cash + real.cash;
+}
+
+export function totalEquity(
+  demo: DashboardWallet,
+  real: DashboardWallet,
+  positions: DashboardPosition[],
+  quotes: Record<string, { price: number } | undefined>,
+) {
+  return walletEquity(demo, positions, quotes) + walletEquity(real, positions, quotes);
+}
+
+export function availableFunds(demo: DashboardWallet, real: DashboardWallet) {
+  return demo.freeCash + real.freeCash;
+}
+
+/** Desk and technician signals are global. Admin signals follow the client's referrer. */
+export function signalVisibleToClient(input: SignalAudience) {
+  if (!input.authorId) return true;
+  if (input.authorRole === "technician" || input.authorRole === "support" || input.authorRole == null) {
+    return true;
+  }
+  if (input.authorRole === "admin") {
+    return Boolean(input.referredBy) && input.referredBy === input.authorId;
+  }
+  return true;
+}
+
+export function landingPathForRole(role: string | null | undefined): "/dashboard" | "/desk" {
+  return role === "client" ? "/dashboard" : "/desk";
+}
+
+export function verificationLabel(emailVerified: boolean, accountStatus: string) {
+  if (accountStatus === "restricted") return "Restricted";
+  if (emailVerified) return "Verified";
+  return "Pending verification";
+}
