@@ -15,6 +15,7 @@ import type { Book, ClientNote, OrderType, Person, Side, Viewer, WalletKind } fr
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
 import { listReferrerCodes, createReferrerCode, updateReferrerCode, adjustWallet, setNonSignalRule, getNonSignalRule } from "@/lib/rules.functions";
+import { AdminShell } from "@/components/admin-shell";
 
 const RANGES: { key: RangeKey; label: string }[] = [
   { key: "5d", label: "5D" },
@@ -608,7 +609,7 @@ export function Desk() {
 
   const stroke = quote && quote.change < 0 ? "var(--color-down)" : "var(--color-up)";
 
-  return (
+  const desk = (
     <main className="min-h-screen bg-bg text-fg">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
         {technician && techView === "desk" && (
@@ -1482,6 +1483,9 @@ export function Desk() {
       </div>
     </main>
   );
+
+  if (role === "admin") return <AdminShell accountMenu={false}>{desk}</AdminShell>;
+  return desk;
 }
 
 function statusLabel(status: string) {
