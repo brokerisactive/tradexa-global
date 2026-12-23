@@ -97,7 +97,7 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
   `;
   const movements: CashMovement[] = movementRows.map((row) => ({
     id: row.id,
-    kind: asKind(row.kind),
+    kind: num(row.amount) < 0 ? "withdrawal" : asKind(row.kind),
     amount: Math.abs(num(row.amount)),
     status: asStatus(row.status),
     wallet: asWallet(row.wallet),

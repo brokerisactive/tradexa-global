@@ -1,0 +1,194 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, Navigate, useRouterState } from "@tanstack/react-router";
+import {
+  Activity,
+  LayoutDashboard,
+  LineChart,
+  Menu,
+  Radio,
+  Settings,
+  Users,
+  X,
+} from "lucide-react";
+import { getViewer } from "@/lib/orders.functions";
+import type { Viewer } from "@/lib/orders.types";
+import { UserButton } from "@/lib/auth/gates";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
+
+export const ADMIN_NAV = [
+  { to: "/admin", label: "Overview", icon: LayoutDashboard, match: "exact" as const },
+  { to: "/admin/clients", label: "My Client Account", icon: Users, match: "prefix" as const },
+  { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" as const },
+  { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" as const },
+  { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" as const },
+  { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" as const },
+] as const;
+
+function navActive(pathname: string, to: string, match: "exact" | "prefix") {
+  if (match === "exact") return pathname === to;
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
+
+export function AdminShell({
+  children,
+  accountMenu = true,
+  role = "admin",
+}: {
+  children: ReactNode;
+  accountMenu?: boolean;
+  role?: "admin" | "technician";
+}) {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const [open, setOpen] = useState(false);
+  const nav = ADMIN_NAV.map((item) =>
+    item.to === "/admin/clients" && role === "technician" ? { ...item, label: "Client Accounts" } : item,
+  );
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  return (
+    <div className="min-h-screen bg-bg text-fg lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-surface lg:flex">
+        <SidebarBrand role={role} />
+        <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Admin">
+          {nav.map((item) => (
+            <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
+          ))}
+        </nav>
+        {accountMenu && (
+          <div className="border-t border-border px-4 py-3">
+            <UserButton />
+          </div>
+        )}
+        <p className="px-4 pb-4 text-xs text-muted">Add more desk tools here as the book grows.</p>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg/95 px-4 py-3 backdrop-blur lg:hidden">
+          <button
+            type="button"
+            className="inline-flex h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm"
+            onClick={() => setOpen(true)}
+            aria-expanded={open}
+            aria-controls="admin-mobile-nav"
+          >
+            <Menu className="size-4" />
+            Menu
+          </button>
+          <img src="/logo.png" alt="Tradexa Global" className="h-9 w-auto max-w-[140px] object-contain" />
+          {accountMenu ? <UserButton /> : <span className="w-11" />}
+        </header>
+
+        {open && (
+          <div className="fixed inset-0 z-30 lg:hidden">
+            <button type="button" className="absolute inset-0 bg-black/60" aria-label="Close menu" onClick={() => setOpen(false)} />
+            <aside
+              id="admin-mobile-nav"
+              className="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-surface"
+            >
+              <div className="flex items-center justify-between px-4 py-3">
+                <SidebarBrand compact role={role} />
+                <button type="button" className="grid size-11 place-items-center rounded-xl border border-border" onClick={() => setOpen(false)}>
+                  <X className="size-4" />
+                </button>
+              </div>
+              <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Admin">
+                {nav.map((item) => (
+                  <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
+                ))}
+              </nav>
+            </aside>
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function SidebarBrand({ compact = false, role = "admin" }: { compact?: boolean; role?: "admin" | "technician" }) {
+  return (
+    <Link to="/admin" className={`flex items-center gap-3 ${compact ? "" : "border-b border-border px-4 py-4"}`}>
+      <img src="/logo.png" alt="" className="h-9 w-auto max-w-[120px] object-contain" />
+      <span className="text-xs tracking-widest text-primary uppercase">{role === "technician" ? "Technician" : "Admin"}</span>
+    </Link>
+  );
+}
+
+function NavItem({
+  item,
+  active,
+}: {
+  item: { to: (typeof ADMIN_NAV)[number]["to"]; label: string; icon: (typeof ADMIN_NAV)[number]["icon"] };
+  active: boolean;
+}) {
+  const Icon = item.icon;
+  return (
+    <Link
+      to={item.to}
+      className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm ${
+        active ? "bg-primary text-primary-fg" : "text-fg hover:bg-surface-2"
+      }`}
+    >
+      <Icon className="size-4 shrink-0" />
+      {item.label}
+    </Link>
+  );
+}
+
+export function AdminGate({ children }: { children: ReactNode }) {
+  const { user, isPending } = useCurrentUserState();
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      setViewer(null);
+      setReady(!isPending);
+      return;
+    }
+    let live = true;
+    void getViewer()
+      .then((next) => {
+        if (live) setViewer(next);
+      })
+      .catch(() => {
+        if (live) setViewer(null);
+      })
+      .finally(() => {
+        if (live) setReady(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [user, isPending]);
+
+  if (isPending || !ready) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-bg px-4 text-fg">
+        <p className="text-sm text-muted">Checking your session…</p>
+      </main>
+    );
+  }
+  if (!user) return <Navigate to="/login" />;
+  if (viewer?.role !== "admin" && viewer?.role !== "technician") return <Navigate to="/desk" />;
+  return <AdminShell role={viewer.role}>{children}</AdminShell>;
+}
+
+export function money(value: number) {
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function when(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
