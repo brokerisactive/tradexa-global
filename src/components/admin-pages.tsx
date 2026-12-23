@@ -48,16 +48,21 @@ export function AdminOverviewPage() {
 
   return (
     <PageFrame title="Overview" kicker="Admin desk">
-      <p className="text-sm text-muted">Signed in as {data.name}. Clients who register with your referrer code appear under My Client Account.</p>
+      <p className="text-sm text-muted">
+        Signed in as {data.name}.{" "}
+        {data.scope === "technician"
+          ? "You can open every Admin and every client wallet from Client Accounts."
+          : "Clients who register with your referrer code appear under My Client Account."}
+      </p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Referred clients" value={String(data.clientCount)} />
+        <StatCard label="Clients" value={String(data.clientCount)} />
         <StatCard label="Real wallet total" value={money(data.realTotal)} />
         <StatCard label="Demo wallet total" value={money(data.demoTotal)} />
         <StatCard label="Open signals" value={String(data.openSignals)} />
       </div>
 
       <section className="mt-5 rounded-2xl border border-border bg-surface p-4">
-        <h2 className="font-display text-xl">Your referrer code</h2>
+        <h2 className="font-display text-xl">Referrer codes</h2>
         {data.referrerCodes.length === 0 ? (
           <p className="mt-2 text-sm text-muted">No referrer code is assigned yet.</p>
         ) : (
@@ -147,7 +152,7 @@ export function AdminClientsPage() {
     if (!clients) return [];
     if (!q) return clients;
     return clients.filter((client) =>
-      [client.name, client.email, client.username, client.code, client.referrerCode]
+      [client.name, client.email, client.username, client.code, client.referrerCode, client.adminName]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(q)),
     );
@@ -155,7 +160,7 @@ export function AdminClientsPage() {
 
   return (
     <PageFrame title="My Client Account" kicker="Referred users">
-      <p className="text-sm text-muted">Every user who registered with your referrer code. Open a client to manage their Real wallet.</p>
+      <p className="text-sm text-muted">Open a client to manage their Real wallet. Admins only see users who registered with their own referrer code. TwinkleTechnician sees every client.</p>
       <input
         value={query}
         onChange={(event) => setQuery(event.target.value)}
@@ -182,6 +187,7 @@ export function AdminClientsPage() {
                     {client.email || "No email"}
                     {client.username ? ` · @${client.username}` : ""} · {client.code}
                     {client.referrerCode ? ` · ${client.referrerCode}` : ""}
+                    {client.adminName ? ` · ${client.adminName}` : ""}
                   </span>
                 </span>
                 <span className="text-sm tabular-nums">
@@ -262,6 +268,7 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
               <Detail label="Email" value={client.email || "—"} />
               <Detail label="Username" value={client.username ? `@${client.username}` : "—"} />
               <Detail label="Referrer code" value={client.referrerCode || "—"} />
+              <Detail label="Linked Admin" value={client.adminName || "Unassigned"} />
               <Detail label="Joined" value={when(client.createdAt)} />
             </dl>
           </section>

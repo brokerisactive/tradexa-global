@@ -29,9 +29,20 @@ function navActive(pathname: string, to: string, match: "exact" | "prefix") {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-export function AdminShell({ children, accountMenu = true }: { children: ReactNode; accountMenu?: boolean }) {
+export function AdminShell({
+  children,
+  accountMenu = true,
+  role = "admin",
+}: {
+  children: ReactNode;
+  accountMenu?: boolean;
+  role?: "admin" | "technician";
+}) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [open, setOpen] = useState(false);
+  const nav = ADMIN_NAV.map((item) =>
+    item.to === "/admin/clients" && role === "technician" ? { ...item, label: "Client Accounts" } : item,
+  );
 
   useEffect(() => {
     setOpen(false);
@@ -40,9 +51,9 @@ export function AdminShell({ children, accountMenu = true }: { children: ReactNo
   return (
     <div className="min-h-screen bg-bg text-fg lg:flex">
       <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-surface lg:flex">
-        <SidebarBrand />
+        <SidebarBrand role={role} />
         <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Admin">
-          {ADMIN_NAV.map((item) => (
+          {nav.map((item) => (
             <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
           ))}
         </nav>
@@ -78,13 +89,13 @@ export function AdminShell({ children, accountMenu = true }: { children: ReactNo
               className="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-surface"
             >
               <div className="flex items-center justify-between px-4 py-3">
-                <SidebarBrand compact />
+                <SidebarBrand compact role={role} />
                 <button type="button" className="grid size-11 place-items-center rounded-xl border border-border" onClick={() => setOpen(false)}>
                   <X className="size-4" />
                 </button>
               </div>
               <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Admin">
-                {ADMIN_NAV.map((item) => (
+                {nav.map((item) => (
                   <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
                 ))}
               </nav>
@@ -98,11 +109,11 @@ export function AdminShell({ children, accountMenu = true }: { children: ReactNo
   );
 }
 
-function SidebarBrand({ compact = false }: { compact?: boolean }) {
+function SidebarBrand({ compact = false, role = "admin" }: { compact?: boolean; role?: "admin" | "technician" }) {
   return (
     <Link to="/admin" className={`flex items-center gap-3 ${compact ? "" : "border-b border-border px-4 py-4"}`}>
       <img src="/logo.png" alt="" className="h-9 w-auto max-w-[120px] object-contain" />
-      <span className="text-xs tracking-widest text-primary uppercase">Admin</span>
+      <span className="text-xs tracking-widest text-primary uppercase">{role === "technician" ? "Technician" : "Admin"}</span>
     </Link>
   );
 }
@@ -111,7 +122,7 @@ function NavItem({
   item,
   active,
 }: {
-  item: (typeof ADMIN_NAV)[number];
+  item: { to: (typeof ADMIN_NAV)[number]["to"]; label: string; icon: (typeof ADMIN_NAV)[number]["icon"] };
   active: boolean;
 }) {
   const Icon = item.icon;
@@ -163,8 +174,8 @@ export function AdminGate({ children }: { children: ReactNode }) {
     );
   }
   if (!user) return <Navigate to="/login" />;
-  if (viewer?.role !== "admin") return <Navigate to="/desk" />;
-  return <AdminShell>{children}</AdminShell>;
+  if (viewer?.role !== "admin" && viewer?.role !== "technician") return <Navigate to="/desk" />;
+  return <AdminShell role={viewer.role}>{children}</AdminShell>;
 }
 
 export function money(value: number) {

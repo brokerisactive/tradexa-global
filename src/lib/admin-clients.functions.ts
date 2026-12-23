@@ -3,14 +3,15 @@ import { resolveAccess } from "@/lib/access.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { cleanWalletAction, cleanWalletNote } from "@/lib/admin-wallet";
 import {
-  assertAdminAccount,
+  assertDeskManager,
   getAdminOverview,
   getAdminProfile,
-  getReferredClient,
-  listAdminLedger,
+  getManagedClient,
+  getTechnicianDirectory,
   listClientLedger,
   listDeskSignals,
-  listReferredClients,
+  listManagedClients,
+  listManagedLedger,
   manageClientWallet,
 } from "@/lib/admin-clients.server";
 import { closeSignal, publishSignal } from "@/lib/orders.server";
@@ -51,8 +52,7 @@ export const getReferredClientList = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
-    return listReferredClients(viewer.userId);
+    return listManagedClients(viewer);
   });
 
 export const getReferredClientDetail = createServerFn({ method: "GET" })
@@ -60,8 +60,7 @@ export const getReferredClientDetail = createServerFn({ method: "GET" })
   .validator((data: { clientId: string }) => ({ clientId: cleanClientId(data?.clientId) }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
-    const client = await getReferredClient(viewer.userId, data.clientId);
+    const client = await getManagedClient(viewer, data.clientId);
     const ledger = await listClientLedger(client.id);
     return { client, ledger };
   });
@@ -70,8 +69,7 @@ export const getAdminActivity = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
-    return listAdminLedger(viewer.userId);
+    return listManagedLedger(viewer);
   });
 
 export const manageReferredWallet = createServerFn({ method: "POST" })
@@ -89,7 +87,7 @@ export const manageReferredWallet = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
+    assertDeskManager(viewer);
     return manageClientWallet({
       viewer,
       clientId: data.clientId,
@@ -104,7 +102,7 @@ export const getAdminSignals = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
+    assertDeskManager(viewer);
     return listDeskSignals();
   });
 
@@ -139,7 +137,7 @@ export const postAdminSignal = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
+    assertDeskManager(viewer);
     await publishSignal(
       {
         symbol: data.symbol,
@@ -166,7 +164,14 @@ export const closeAdminSignal = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdminAccount(viewer);
+    assertDeskManager(viewer);
     await closeSignal(data.id, viewer, "real");
     return listDeskSignals();
+  });
+
+export const getAdminDirectory = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    return getTechnicianDirectory(viewer);
   });
