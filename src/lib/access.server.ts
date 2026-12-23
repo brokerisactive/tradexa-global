@@ -177,8 +177,9 @@ export async function listPeople(): Promise<Person[]> {
     name: string | null;
     email: string | null;
     role: Role | null;
+    emailVerified: boolean | null;
   }>`
-    select u.id, u.name, u.email, s.role
+    select u.id, u.name, u.email, u."emailVerified", s.role
     from "user" u
     left join staff s on s.user_id = u.id
     order by u."createdAt", u.email
@@ -188,6 +189,7 @@ export async function listPeople(): Promise<Person[]> {
     name: clean(row.name, "Account"),
     email: clean(row.email, ""),
     role: row.role === "technician" || row.role === "admin" || row.role === "support" ? row.role : "client",
+    emailVerified: Boolean(row.emailVerified),
   }));
 }
 
@@ -217,13 +219,32 @@ export async function setPersonRole(actorId: string, userId: string, role: Role)
   return listPeople();
 }
 
+export async function sendAdminVerifyCode(emailInput: string): Promise<{
+  ok: boolean;
+  message: string;
+  email: string;
+  mailed: boolean;
+  previewCode: string | null;
+}> {
+  const { issueAdminVerifyCode } = await import("@/lib/admin-verify-code.server");
+  const sent = await issueAdminVerifyCode(emailInput);
+  return {
+    ok: true,
+    message: sent.mailed
+      ? `Verification code sent to ${sent.email}. Enter that code to create the admin.`
+      : `Verification code ready for ${sent.email}. Enter that code to create the admin.`,
+    ...sent,
+  };
+}
+
 /** Create a new Admin account with a unique referrer code. Technician only. */
 export async function createAdminAccount(input: {
   email: string;
   name: string;
   password: string;
   referrerCode: string;
-}): Promise<{ ok: boolean; message: string }> {
+  verificationCode: string;
+}): Promise<{ ok: boolean; message: string; email: string; emailVerified: boolean }> {
   const sql = await getSql();
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
@@ -240,12 +261,15 @@ export async function createAdminAccount(input: {
   `;
   if (codeTaken[0]) throw new Error("That referrer code is already in use.");
 
+  const { consumeAdminVerifyCode } = await import("@/lib/admin-verify-code.server");
+  await consumeAdminVerifyCode(email, input.verificationCode);
+
   const userId = crypto.randomUUID();
   const passwordHash = await hashPassword(input.password);
   await sql.query(
     `
     insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
-    values ($1, $2, $3, false, now(), now())
+    values ($1, $2, $3, true, now(), now())
     `,
     [userId, name, email],
   );
@@ -272,12 +296,10 @@ export async function createAdminAccount(input: {
     [crypto.randomUUID(), userId, code],
   );
 
-  try {
-    const { auth } = await import("@/lib/auth/server");
-    await auth.api.sendVerificationEmail({ body: { email, callbackURL: "/desk" } });
-  } catch (error) {
-    console.error("[tradexa] admin verification email failed", error);
-  }
-
-  return { ok: true, message: `Admin ${name} created with referrer code ${code}. They must verify ${email} before signing in.` };
+  return {
+    ok: true,
+    message: `Admin ${name} created with referrer code ${code}. ${email} is verified and can sign in.`,
+    email,
+    emailVerified: true,
+  };
 }
