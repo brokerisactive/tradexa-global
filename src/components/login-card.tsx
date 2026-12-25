@@ -39,7 +39,8 @@ export function LoginCard({
   const [homeAddress, setHomeAddress] = useState("");
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState("Nigeria");
+  const [phoneCountryCode, setPhoneCountryCode] = useState("234");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [referrerCode, setReferrerCode] = useState("");
@@ -181,7 +182,8 @@ export function LoginCard({
         city: city.trim(),
         state: state.trim(),
         country: country.trim(),
-        phone: phone.trim(),
+        phoneCountryCode: phoneCountryCode.trim(),
+        phone: `${phoneCountryCode.trim()}${phone.trim()}`,
         username,
         referrerCode: referrerCode.trim(),
         callbackURL: AFTER_AUTH_PATH,
@@ -314,13 +316,33 @@ export function LoginCard({
             <label className="text-xs text-muted">State/Province</label>
             <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" />
             <label className="text-xs text-muted">Country</label>
-            <input value={country} onChange={(e) => setCountry(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" />
+            <select
+              value={country}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCountry(next);
+                const match = [
+                  ["Nigeria", "234"], ["Kenya", "254"], ["South Africa", "27"], ["India", "91"], ["Ghana", "233"],
+                  ["United States", "1"], ["United Kingdom", "44"], ["Germany", "49"], ["France", "33"], ["Canada", "1"],
+                  ["Australia", "61"], ["United Arab Emirates", "971"], ["Japan", "81"], ["Brazil", "55"],
+                ].find((row) => row[0] === next);
+                if (match) setPhoneCountryCode(match[1]);
+              }}
+              className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+              required
+            >
+              {["Nigeria", "Kenya", "South Africa", "India", "Ghana", "United States", "United Kingdom", "Germany", "France", "Canada", "Australia", "United Arab Emirates", "Japan", "Brazil"].map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+            <label className="text-xs text-muted">Phone country code</label>
+            <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Phone number</label>
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Referrer Code (required)</label>
-            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required placeholder="Enter the Admin referrer code" />
+            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter the Admin referrer code" />
             <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>

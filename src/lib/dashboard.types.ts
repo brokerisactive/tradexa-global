@@ -43,6 +43,8 @@ export type CustomerDashboard = {
   accountCode: string;
   accountName: string;
   accountStatus: ClientStatus;
+  verificationStatus: "pending" | "approved" | "rejected";
+  registeredAt: string;
   emailVerified: boolean;
   referredBy: string | null;
   profile: CustomerProfile;

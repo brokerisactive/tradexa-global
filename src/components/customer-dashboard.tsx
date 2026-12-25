@@ -41,7 +41,7 @@ export function CustomerDashboard() {
   const equity = totalEquity(data.demo, data.real, data.positions, quotes);
   const balance = totalBalance(data.demo, data.real);
   const funds = availableFunds(data.demo, data.real);
-  const badge = verificationLabel(data.emailVerified, data.accountStatus);
+  const badge = verificationLabel(data.emailVerified, data.accountStatus, data.verificationStatus);
 
   return (
     <div className="grid gap-5">

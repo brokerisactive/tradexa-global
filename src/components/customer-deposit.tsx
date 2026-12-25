@@ -1,68 +1,79 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "@tanstack/react-router";
-import { fundAccount } from "@/lib/orders.functions";
-import { money, useCustomerDashboard } from "@/lib/use-customer-dashboard";
+import { useEffect, useState, type FormEvent } from "react";
+import { getWalletHome, startDeposit, uploadDepositProof } from "@/lib/finance.functions";
+import { formatMoney } from "@/lib/currency";
 
 export function CustomerDeposit() {
-  const { data, error, loading, reload } = useCustomerDashboard();
-  const [amount, setAmount] = useState("1000");
-  const [busy, setBusy] = useState(false);
+  const [currency, setCurrency] = useState("USD");
+  const [amount, setAmount] = useState("100");
+  const [autoMt5Id, setAutoMt5Id] = useState("");
+  const [accounts, setAccounts] = useState<Array<{ id: string; login: string; kind: string }>>([]);
+  const [currencies, setCurrencies] = useState<string[]>(["USD"]);
+  const [request, setRequest] = useState<Awaited<ReturnType<typeof startDeposit>> | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  async function fund(event: FormEvent) {
+  useEffect(() => {
+    void getWalletHome().then((home) => {
+      setAccounts(home.accounts);
+      setCurrencies(home.wallet.balances.map((row) => row.currency));
+    });
+  }, []);
+
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!data) return;
-    setBusy(true);
     setNote(null);
     try {
-      const result = await fundAccount({
-        data: { clientId: data.clientId, amount: Number(amount), wallet: "real" },
-      });
-      setNote(result.message ?? result.reason ?? "Wallet updated.");
-      await reload();
+      setRequest(await startDeposit({ data: { currency, amount: Number(amount), autoMt5Id: autoMt5Id || null } }));
     } catch (caught) {
-      setNote(caught instanceof Error ? caught.message : "Could not credit the real wallet.");
-    } finally {
-      setBusy(false);
+      setNote(caught instanceof Error ? caught.message : "Could not create the deposit request.");
     }
   }
 
-  if (loading && !data) return <p className="text-sm text-white/60">Loading deposit form…</p>;
-  if (error && !data) return <p className="text-sm text-down">{error}</p>;
-  if (!data) return null;
+  async function onFile(file: File | undefined) {
+    if (!file || !request) return;
+    const fileData = await file.text().catch(() => "");
+    const reader = new FileReader();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(new Error("Could not read that file."));
+      reader.readAsDataURL(file);
+    });
+    await uploadDepositProof({ data: { depositId: request.id, fileName: file.name, fileData: dataUrl || fileData } });
+    setNote("Proof uploaded. Your Admin will confirm the payment before the wallet is credited.");
+  }
 
   return (
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Deposit Funds</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Fund the real wallet</h1>
-        <p className="mt-2 text-sm text-white/60">Real wallet {money(data.real.cash)}</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Deposit to your wallet</h1>
+        <p className="mt-2 text-sm text-white/60">Funds land in the internal wallet first. MT5 is credited only after you transfer or choose auto-transfer.</p>
       </section>
-      <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 sm:p-5">
-        <p className="text-sm text-white/55">Simulated funding. Not a bank transfer.</p>
-        <form onSubmit={(event) => void fund(event)} className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-          <label className="grid gap-1 text-xs text-white/55">
-            Amount
-            <input
-              inputMode="decimal"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              className="h-11 w-40 rounded-xl border border-white/15 bg-black px-3 text-white outline-none"
-            />
+      <form onSubmit={(event) => void submit(event)} className="grid gap-2 rounded-2xl border border-white/10 bg-[#161616] p-4">
+        <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
+          {currencies.map((item) => <option key={item}>{item}</option>)}
+        </select>
+        <input value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3" />
+        <select value={autoMt5Id} onChange={(e) => setAutoMt5Id(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
+          <option value="">Keep funds in the wallet after approval</option>
+          {accounts.map((account) => (
+            <option key={account.id} value={account.id}>Auto-transfer to {account.login} ({account.kind})</option>
+          ))}
+        </select>
+        <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">Create deposit request</button>
+      </form>
+      {request && (
+        <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-sm">
+          <p>Deposit {request.ref} is pending.</p>
+          <p className="mt-2 font-medium">{request.payment.label}</p>
+          <p className="mt-1 whitespace-pre-wrap text-white/70">{request.payment.details}</p>
+          <p className="mt-2">Amount {formatMoney(Number(amount), currency)}</p>
+          <label className="mt-3 block text-xs text-white/50">
+            Upload proof of payment
+            <input type="file" accept="image/*,.pdf" className="mt-2 block" onChange={(e) => void onFile(e.target.files?.[0])} />
           </label>
-          <button
-            type="submit"
-            disabled={busy}
-            className="h-11 rounded-xl bg-white px-4 text-sm font-medium text-black disabled:opacity-40"
-          >
-            {busy ? "Crediting…" : "Credit real wallet"}
-          </button>
-        </form>
-        {note && <p className="mt-3 text-sm text-white/70">{note}</p>}
-        <Link to="/dashboard/transactions" className="mt-4 inline-flex text-sm text-white/70 underline-offset-4 hover:underline">
-          View transactions
-        </Link>
-      </section>
+        </section>
+      )}
+      {note && <p className="text-sm text-white/70">{note}</p>}
     </div>
   );
 }

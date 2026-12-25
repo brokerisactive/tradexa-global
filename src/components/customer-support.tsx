@@ -1,37 +1,92 @@
-import { verificationLabel } from "@/lib/dashboard-math";
-import { useCustomerDashboard } from "@/lib/use-customer-dashboard";
+import { useEffect, useState, type FormEvent } from "react";
+import { getSupportInbox, getSupportThread, openSupportTicket, sendSupportReply } from "@/lib/finance.functions";
 
 export function CustomerSupport() {
-  const { data, error, loading } = useCustomerDashboard();
+  const [tickets, setTickets] = useState<Awaited<ReturnType<typeof getSupportInbox>>>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Awaited<ReturnType<typeof getSupportThread>>>([]);
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [reply, setReply] = useState("");
+  const [note, setNote] = useState<string | null>(null);
 
-  if (loading && !data) return <p className="text-sm text-white/60">Loading support…</p>;
-  if (error && !data) return <p className="text-sm text-down">{error}</p>;
-  if (!data) return null;
+  async function reload() {
+    setTickets(await getSupportInbox());
+  }
 
-  const badge = verificationLabel(data.emailVerified, data.accountStatus);
+  useEffect(() => {
+    void reload().catch((caught) => setNote(caught instanceof Error ? caught.message : "Support unavailable."));
+  }, []);
+
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const created = await openSupportTicket({ data: { subject, body } });
+      setSubject("");
+      setBody("");
+      await reload();
+      setActive(created.id);
+      setMessages(await getSupportThread({ data: { ticketId: created.id } }));
+    } catch (caught) {
+      setNote(caught instanceof Error ? caught.message : "Could not open the ticket.");
+    }
+  }
 
   return (
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Support</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">How can we help?</h1>
-        <p className="mt-2 text-sm text-white/60">
-          Account {data.accountCode} · {badge}
-        </p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Customer assistance</h1>
+        <p className="mt-2 text-sm text-white/60">Tickets go to your Admin and are visible to TwinkleTechnician.</p>
       </section>
+      <form onSubmit={(event) => void create(event)} className="grid gap-2 rounded-2xl border border-white/10 bg-[#161616] p-4">
+        <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="h-11 rounded-xl border border-white/15 bg-black px-3" />
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" className="min-h-24 rounded-xl border border-white/15 bg-black px-3 py-2" />
+        <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">Submit ticket</button>
+      </form>
       <section className="grid gap-3 lg:grid-cols-2">
-        {[
-          ["Wallets", "Demo cash is virtual. The real wallet starts empty until you deposit funds. The two books never mix."],
-          ["Verification", data.emailVerified ? "This email is verified on your account record." : "Verify the email on this account before signing in again."],
-          ["Trading Desk", "Open Trading Accounts, then Trade demo or Trade real to place orders on that wallet."],
-          ["Signals", "Forex Signals lists the open desk signals available to your account under your referrer rules."],
-        ].map(([title, body]) => (
-          <article key={title} className="rounded-2xl border border-white/10 bg-[#161616] p-5">
-            <h2 className="font-display text-2xl">{title}</h2>
-            <p className="mt-2 text-sm text-white/60">{body}</p>
-          </article>
-        ))}
+        <ul className="rounded-2xl border border-white/10 bg-[#161616] p-4">
+          {tickets.length === 0 && <li className="text-sm text-white/60">No tickets yet.</li>}
+          {tickets.map((ticket) => (
+            <li key={ticket.id}>
+              <button
+                type="button"
+                className="w-full py-2 text-left text-sm"
+                onClick={() => {
+                  setActive(ticket.id);
+                  void getSupportThread({ data: { ticketId: ticket.id } }).then(setMessages);
+                }}
+              >
+                {ticket.subject}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="rounded-2xl border border-white/10 bg-[#161616] p-4">
+          {messages.map((message) => (
+            <p key={message.id} className="mb-2 text-sm">
+              <span className="text-white/50">{message.author_name}: </span>
+              {message.body}
+            </p>
+          ))}
+          {active && (
+            <form
+              className="mt-3 flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendSupportReply({ data: { ticketId: active, body: reply } }).then(async () => {
+                  setReply("");
+                  setMessages(await getSupportThread({ data: { ticketId: active } }));
+                });
+              }}
+            >
+              <input value={reply} onChange={(e) => setReply(e.target.value)} className="h-11 flex-1 rounded-xl border border-white/15 bg-black px-3" />
+              <button type="submit" className="h-11 rounded-xl bg-white px-4 text-sm font-medium text-black">Reply</button>
+            </form>
+          )}
+        </div>
       </section>
+      {note && <p className="text-sm text-white/70">{note}</p>}
     </div>
   );
 }

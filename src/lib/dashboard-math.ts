@@ -66,8 +66,11 @@ export function landingPathForRole(role: string | null | undefined): "/dashboard
   return role === "client" ? "/dashboard" : "/desk";
 }
 
-export function verificationLabel(emailVerified: boolean, accountStatus: string) {
+export function verificationLabel(emailVerified: boolean, accountStatus: string, verificationStatus?: string) {
   if (accountStatus === "restricted") return "Restricted";
+  if (verificationStatus === "approved") return "Approved";
+  if (verificationStatus === "rejected") return "Rejected";
+  if (verificationStatus === "pending") return "Pending verification";
   if (emailVerified) return "Verified";
   return "Pending verification";
 }

@@ -1,6 +1,7 @@
 export const CUSTOMER_NAV = [
   { to: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { to: "/dashboard/settings", label: "My Profile", icon: "profile" },
+  { to: "/dashboard/wallet", label: "My Wallet", icon: "wallet" },
   { to: "/dashboard/accounts", label: "Trading Accounts", icon: "accounts" },
   { to: "/dashboard/deposit", label: "Deposit Funds", icon: "deposit" },
   { to: "/dashboard/withdraw", label: "Withdraw Funds", icon: "withdraw" },

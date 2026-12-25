@@ -20,6 +20,7 @@ export const ADMIN_NAV = [
   { to: "/admin/clients", label: "My Client Account", icon: Users, match: "prefix" as const },
   { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" as const },
   { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" as const },
+  { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" as const },
   { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" as const },
   { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" as const },
 ] as const;

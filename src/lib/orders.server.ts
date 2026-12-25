@@ -830,6 +830,16 @@ export async function placeOrder(
   if (viewer.role === "client" && input.clientId !== viewer.clientId) {
     return failed("That account is not yours.", await readBook(sql, viewer.clientId, false, viewer, wallet));
   }
+  if (viewer.role === "client" && viewer.clientId) {
+    const { loadClientGate } = await import("@/lib/finance.server");
+    const { assertFinancialAction } = await import("@/lib/account-permissions");
+    const gate = await loadClientGate(viewer.clientId);
+    try {
+      assertFinancialAction(input.side === "sell" ? "close" : "trade", gate.verification, gate.account);
+    } catch (error) {
+      return failed(error instanceof Error ? error.message : "Trading is blocked.", await readBook(sql, viewer.clientId, false, viewer, wallet));
+    }
+  }
   const clientRows = await sql<ClientRow>`
     select id, code, name, status, cash, created_at
     from clients

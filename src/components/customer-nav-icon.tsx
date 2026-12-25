@@ -7,6 +7,7 @@ import {
   TrendingUp,
   Users,
   Wallet,
+  Landmark,
 } from "lucide-react";
 import type { CustomerNavIcon } from "@/lib/customer-nav";
 
@@ -14,6 +15,7 @@ const ICONS = {
   dashboard: LayoutGrid,
   profile: Users,
   accounts: TrendingUp,
+  wallet: Landmark,
   deposit: Wallet,
   withdraw: ArrowUpRight,
   signals: Radio,

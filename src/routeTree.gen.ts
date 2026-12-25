@@ -16,6 +16,7 @@ import { Route as DeskRouteImport } from './routes/desk'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminActivityRouteImport } from './routes/admin/activity'
+import { Route as AdminFinanceRouteImport } from './routes/admin/finance'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as AdminSignalsRouteImport } from './routes/admin/signals'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
@@ -26,10 +27,12 @@ import { Route as DashboardSettingsRouteImport } from './routes/dashboard/settin
 import { Route as DashboardSignalsRouteImport } from './routes/dashboard/signals'
 import { Route as DashboardSupportRouteImport } from './routes/dashboard/support'
 import { Route as DashboardTransactionsRouteImport } from './routes/dashboard/transactions'
+import { Route as DashboardWalletRouteImport } from './routes/dashboard/wallet'
 import { Route as DashboardWithdrawRouteImport } from './routes/dashboard/withdraw'
 import { Route as AdminClientsIndexRouteImport } from './routes/admin/clients/index'
 import { Route as AdminClientsClientIdRouteImport } from './routes/admin/clients/$clientId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiPaymentsWebhookRouteImport } from './routes/api/payments/webhook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,6 +67,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
 const AdminActivityRoute = AdminActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminFinanceRoute = AdminFinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
@@ -116,6 +124,11 @@ const DashboardTransactionsRoute = DashboardTransactionsRouteImport.update({
   path: '/transactions',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardWalletRoute = DashboardWalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardWithdrawRoute = DashboardWithdrawRouteImport.update({
   id: '/withdraw',
   path: '/withdraw',
@@ -136,6 +149,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPaymentsWebhookRoute = ApiPaymentsWebhookRouteImport.update({
+  id: '/api/payments/webhook',
+  path: '/api/payments/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -144,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRouteWithChildren
   '/desk': typeof DeskRoute
   '/admin/activity': typeof AdminActivityRoute
+  '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/signals': typeof AdminSignalsRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
@@ -153,11 +172,13 @@ export interface FileRoutesByFullPath {
   '/dashboard/signals': typeof DashboardSignalsRoute
   '/dashboard/support': typeof DashboardSupportRoute
   '/dashboard/transactions': typeof DashboardTransactionsRoute
+  '/dashboard/wallet': typeof DashboardWalletRoute
   '/dashboard/withdraw': typeof DashboardWithdrawRoute
   '/admin/': typeof AdminIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -165,6 +186,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRouteRoute
   '/desk': typeof DeskRoute
   '/admin/activity': typeof AdminActivityRoute
+  '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/signals': typeof AdminSignalsRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
@@ -174,11 +196,13 @@ export interface FileRoutesByTo {
   '/dashboard/signals': typeof DashboardSignalsRoute
   '/dashboard/support': typeof DashboardSupportRoute
   '/dashboard/transactions': typeof DashboardTransactionsRoute
+  '/dashboard/wallet': typeof DashboardWalletRoute
   '/dashboard/withdraw': typeof DashboardWithdrawRoute
   '/admin': typeof AdminIndexRoute
   '/dashboard': typeof DashboardIndexRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
   '/admin/clients': typeof AdminClientsIndexRoute
 }
 export interface FileRoutesById {
@@ -189,6 +213,7 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRouteWithChildren
   '/desk': typeof DeskRoute
   '/admin/activity': typeof AdminActivityRoute
+  '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/signals': typeof AdminSignalsRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
@@ -198,11 +223,13 @@ export interface FileRoutesById {
   '/dashboard/signals': typeof DashboardSignalsRoute
   '/dashboard/support': typeof DashboardSupportRoute
   '/dashboard/transactions': typeof DashboardTransactionsRoute
+  '/dashboard/wallet': typeof DashboardWalletRoute
   '/dashboard/withdraw': typeof DashboardWithdrawRoute
   '/admin/': typeof AdminIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
 }
 export interface FileRouteTypes {
@@ -214,6 +241,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/desk'
     | '/admin/activity'
+    | '/admin/finance'
     | '/admin/settings'
     | '/admin/signals'
     | '/dashboard/accounts'
@@ -223,11 +251,13 @@ export interface FileRouteTypes {
     | '/dashboard/signals'
     | '/dashboard/support'
     | '/dashboard/transactions'
+    | '/dashboard/wallet'
     | '/dashboard/withdraw'
     | '/admin/'
     | '/dashboard/'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
+    | '/api/payments/webhook'
     | '/admin/clients/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -235,6 +265,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/desk'
     | '/admin/activity'
+    | '/admin/finance'
     | '/admin/settings'
     | '/admin/signals'
     | '/dashboard/accounts'
@@ -244,11 +275,13 @@ export interface FileRouteTypes {
     | '/dashboard/signals'
     | '/dashboard/support'
     | '/dashboard/transactions'
+    | '/dashboard/wallet'
     | '/dashboard/withdraw'
     | '/admin'
     | '/dashboard'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
+    | '/api/payments/webhook'
     | '/admin/clients'
   id:
     | '__root__'
@@ -258,6 +291,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/desk'
     | '/admin/activity'
+    | '/admin/finance'
     | '/admin/settings'
     | '/admin/signals'
     | '/dashboard/accounts'
@@ -267,11 +301,13 @@ export interface FileRouteTypes {
     | '/dashboard/signals'
     | '/dashboard/support'
     | '/dashboard/transactions'
+    | '/dashboard/wallet'
     | '/dashboard/withdraw'
     | '/admin/'
     | '/dashboard/'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
+    | '/api/payments/webhook'
     | '/admin/clients/'
   fileRoutesById: FileRoutesById
 }
@@ -282,6 +318,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRouteWithChildren
   DeskRoute: typeof DeskRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiPaymentsWebhookRoute: typeof ApiPaymentsWebhookRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -333,6 +370,13 @@ declare module '@tanstack/react-router' {
       path: '/activity'
       fullPath: '/admin/activity'
       preLoaderRoute: typeof AdminActivityRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/finance': {
+      id: '/admin/finance'
+      path: '/finance'
+      fullPath: '/admin/finance'
+      preLoaderRoute: typeof AdminFinanceRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/settings': {
@@ -405,6 +449,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardTransactionsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/dashboard/wallet': {
+      id: '/dashboard/wallet'
+      path: '/wallet'
+      fullPath: '/dashboard/wallet'
+      preLoaderRoute: typeof DashboardWalletRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/dashboard/withdraw': {
       id: '/dashboard/withdraw'
       path: '/withdraw'
@@ -433,11 +484,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/payments/webhook': {
+      id: '/api/payments/webhook'
+      path: '/api/payments/webhook'
+      fullPath: '/api/payments/webhook'
+      preLoaderRoute: typeof ApiPaymentsWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface AdminRouteRouteChildren {
   AdminActivityRoute: typeof AdminActivityRoute
+  AdminFinanceRoute: typeof AdminFinanceRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminSignalsRoute: typeof AdminSignalsRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -447,6 +506,7 @@ interface AdminRouteRouteChildren {
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminActivityRoute: AdminActivityRoute,
+  AdminFinanceRoute: AdminFinanceRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminSignalsRoute: AdminSignalsRoute,
   AdminIndexRoute: AdminIndexRoute,
@@ -466,6 +526,7 @@ interface DashboardRouteChildren {
   DashboardSignalsRoute: typeof DashboardSignalsRoute
   DashboardSupportRoute: typeof DashboardSupportRoute
   DashboardTransactionsRoute: typeof DashboardTransactionsRoute
+  DashboardWalletRoute: typeof DashboardWalletRoute
   DashboardWithdrawRoute: typeof DashboardWithdrawRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
 }
@@ -478,6 +539,7 @@ const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardSignalsRoute: DashboardSignalsRoute,
   DashboardSupportRoute: DashboardSupportRoute,
   DashboardTransactionsRoute: DashboardTransactionsRoute,
+  DashboardWalletRoute: DashboardWalletRoute,
   DashboardWithdrawRoute: DashboardWithdrawRoute,
   DashboardIndexRoute: DashboardIndexRoute,
 }
@@ -493,6 +555,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRouteWithChildren,
   DeskRoute: DeskRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiPaymentsWebhookRoute: ApiPaymentsWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

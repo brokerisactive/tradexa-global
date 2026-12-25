@@ -131,12 +131,12 @@ export function CustomerShell({
                   <Link
                     key={item.to}
                     to={item.to}
-                    className={`flex min-h-[6.35rem] flex-col justify-between rounded-[1.15rem] border px-4 py-3 ${
+                    className={`flex min-h-[5.6rem] flex-col justify-between rounded-[1.15rem] border px-4 py-3 ${
                       active ? "border-white/35 bg-[#141414]" : "border-white/12 bg-black"
                     }`}
                   >
                     <CustomerNavIcon name={item.icon} className="h-6 w-6 text-white/80" />
-                    <span className="text-[1.25rem] leading-tight font-semibold">{item.label}</span>
+                    <span className="text-[1.15rem] leading-tight font-semibold">{item.label}</span>
                   </Link>
                 );
               })}

@@ -72,8 +72,14 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
   `;
   const referredBy = referral[0]?.admin_user_id ?? referral[0]?.referred_by ?? null;
 
-  const statusRows = await sql<{ status: ClientStatus; code: string; name: string }>`
-    select status, code, name from clients where id = ${viewer.clientId}
+  const statusRows = await sql<{
+    status: ClientStatus;
+    code: string;
+    name: string;
+    verification_status: string | null;
+    created_at: Date | string;
+  }>`
+    select status, code, name, verification_status, created_at from clients where id = ${viewer.clientId}
   `;
 
   const positions: DashboardPosition[] = [
@@ -103,6 +109,31 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
     wallet: asWallet(row.wallet),
     createdAt: stamp(row.created_at),
   }));
+
+  const ledgerMoves = await sql<{
+    id: string;
+    category: string;
+    amount: number | string;
+    status: string;
+    created_at: Date | string;
+  }>`
+    select id, category, amount, status, created_at
+    from ledger_entries
+    where client_id = ${viewer.clientId} and category in ('Deposit', 'Withdrawal')
+    order by created_at desc
+    limit 20
+  `.catch(() => []);
+  for (const row of ledgerMoves) {
+    movements.push({
+      id: row.id,
+      kind: row.category === "Withdrawal" ? "withdrawal" : "deposit",
+      amount: Math.abs(num(row.amount)),
+      status: asStatus(row.status),
+      wallet: "real",
+      createdAt: stamp(row.created_at),
+    });
+  }
+  movements.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
   const signalRows = await sql<{
     id: string;
@@ -163,6 +194,11 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
     accountCode: statusRows[0]?.code ?? client.code,
     accountName: statusRows[0]?.name ?? client.name,
     accountStatus: statusRows[0]?.status ?? client.status,
+    verificationStatus:
+      statusRows[0]?.verification_status === "approved" || statusRows[0]?.verification_status === "rejected"
+        ? statusRows[0].verification_status
+        : "pending",
+    registeredAt: stamp(statusRows[0]?.created_at ?? new Date()),
     emailVerified: Boolean(user?.emailVerified),
     referredBy,
     profile: {
