@@ -16,6 +16,7 @@ const SHARE_META_KEYS = new Set([
   "og:image",
   "og:image:width",
   "og:image:height",
+  "og:image:type",
   "og:type",
   "og:url",
   "og:site_name",
@@ -259,15 +260,33 @@ export function readOgSite(cwd = process.cwd()) {
   }
 }
 
+function existingPublicAsset(cwd, publicPath) {
+  const raw = String(publicPath ?? "").trim();
+  if (!raw) return "";
+  const rel = raw.replace(/^\//, "");
+  if (!rel || rel.includes("..") || rel.includes("\\") || rel.includes("/")) return "";
+  return existsSync(join(cwd, "public", rel)) ? `/${rel}` : "";
+}
+
+function ogImageType(asset) {
+  const path = String(asset ?? "").toLowerCase();
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".webp")) return "image/webp";
+  if (path.endsWith(".gif")) return "image/gif";
+  return "image/jpeg";
+}
+
 /** Public path of an on-disk share card, or "" if neither file exists. */
-export function ogCardPublicPath(cwd = process.cwd()) {
+export function ogCardPublicPath(cwd = process.cwd(), site = readOgSite(cwd)) {
+  const named = existingPublicAsset(cwd, site?.image);
+  if (named) return named;
   if (existsSync(join(cwd, "public/og.jpg"))) return "/og.jpg";
   if (existsSync(join(cwd, "public/og.png"))) return "/og.png";
   return "";
 }
 
 function detectCustomOgCard(cwd = process.cwd(), site = {}) {
-  if (ogCardPublicPath(cwd)) return true;
+  if (ogCardPublicPath(cwd, site)) return true;
   // Vercel runtime has no public/: trust a bake that already saw the file.
   return siteHasCustomCard(site) || Boolean(String(site.image ?? "").trim());
 }
@@ -275,7 +294,7 @@ function detectCustomOgCard(cwd = process.cwd(), site = {}) {
 /** Snapshot for Vite/Nitro to bake into the server bundle (Vercel has no workspace FS). */
 export function snapshotOgIdentity(cwd = process.cwd()) {
   const site = { ...readOgSite(cwd) };
-  const disk = ogCardPublicPath(cwd);
+  const disk = ogCardPublicPath(cwd, site);
   if (disk) {
     site.card = "custom";
     site.image = disk;
@@ -330,12 +349,12 @@ export function siteHasCustomCard(site = {}) {
  * Otherwise empty — caller emits the og.grok.me placeholder.
  */
 export function resolveOgCardAsset(site = {}, cwd = process.cwd()) {
-  return ogCardPublicPath(cwd) || (detectCustomOgCard(cwd, site) ? String(site.image ?? "").trim() || "/og.jpg" : "");
+  return ogCardPublicPath(cwd, site) || (detectCustomOgCard(cwd, site) ? String(site.image ?? "").trim() || "/og.jpg" : "");
 }
 
 /** Stamp `card=custom` when public/og.jpg or public/og.png is on disk. */
 function applyCustomCardFromFs(site, cwd) {
-  const disk = ogCardPublicPath(cwd);
+  const disk = ogCardPublicPath(cwd, site);
   if (!disk) return site;
   return { ...site, card: "custom", image: disk };
 }
@@ -371,6 +390,15 @@ export function grokOgHeadTags({
     tags.push(`<meta property="og:image" content="${escapeHtml(image)}">`);
     tags.push(`<meta property="og:image:width" content="1200">`);
     tags.push(`<meta property="og:image:height" content="630">`);
+    if (custom) {
+      tags.push(`<meta property="og:image:type" content="${ogImageType(asset)}">`);
+    }
+    tags.push(`<meta property="og:site_name" content="${escapeHtml(title)}">`);
+    tags.push(`<meta name="twitter:image" content="${escapeHtml(image)}">`);
+    tags.push(`<meta name="twitter:title" content="${escapeHtml(title)}">`);
+    if (description) {
+      tags.push(`<meta name="twitter:description" content="${escapeHtml(description)}">`);
+    }
     const banner = String(site.banner ?? "").trim();
     if (banner) {
       const bannerUrl = `https://${publicHost}${banner.startsWith("/") ? banner : `/${banner}`}`;
