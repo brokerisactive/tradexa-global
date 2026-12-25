@@ -215,6 +215,7 @@ export const auth = betterAuth({
       state: { type: "string", required: false },
       country: { type: "string", required: false },
       phone: { type: "string", required: false },
+      phoneCountryCode: { type: "string", required: false },
       username: { type: "string", required: false },
     },
   },

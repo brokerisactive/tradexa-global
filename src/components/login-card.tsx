@@ -4,6 +4,7 @@ import { peekVerifyLink } from "@/lib/auth/verify.functions";
 import { verifyRecaptcha } from "@/lib/auth/captcha.functions";
 import { checkReferrerCode, resolveLoginEmail, saveSignupReferrer } from "@/lib/auth/login.functions";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
+import { AFTER_AUTH_PATH } from "@/lib/post-login";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
@@ -38,7 +39,8 @@ export function LoginCard({
   const [homeAddress, setHomeAddress] = useState("");
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState("Nigeria");
+  const [phoneCountryCode, setPhoneCountryCode] = useState("234");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [referrerCode, setReferrerCode] = useState("");
@@ -180,9 +182,11 @@ export function LoginCard({
         city: city.trim(),
         state: state.trim(),
         country: country.trim(),
-        phone: phone.trim(),
+        phoneCountryCode: phoneCountryCode.trim(),
+        phone: `${phoneCountryCode.trim()}${phone.trim()}`,
         username,
         referrerCode: referrerCode.trim(),
+        callbackURL: AFTER_AUTH_PATH,
       } as any);
       if (result.error) throw new Error(result.error.message || "Could not create that account.");
       if (referrerCode.trim()) {
@@ -208,7 +212,7 @@ export function LoginCard({
       const result = await authClient.signIn.email({
         email: resolved.email,
         password,
-        callbackURL: "/desk",
+        callbackURL: AFTER_AUTH_PATH,
       });
       if (result.error) {
         const message = result.error.message || "Those details did not match.";
@@ -231,7 +235,7 @@ export function LoginCard({
     setBusy(true);
     setError(null);
     try {
-      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: "/desk" });
+      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: AFTER_AUTH_PATH });
       await holdForVerify(pendingEmail);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not resend.");
@@ -289,7 +293,7 @@ export function LoginCard({
             key={provider.providerId}
             type="button"
             onClick={() => {
-              void signIn(provider.providerId, { callbackURL: "/desk" });
+              void signIn(provider.providerId, { callbackURL: AFTER_AUTH_PATH });
             }}
             className="h-11 rounded-xl border border-border text-sm hover:bg-surface-2"
           >
@@ -312,13 +316,33 @@ export function LoginCard({
             <label className="text-xs text-muted">State/Province</label>
             <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" />
             <label className="text-xs text-muted">Country</label>
-            <input value={country} onChange={(e) => setCountry(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" />
+            <select
+              value={country}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCountry(next);
+                const match = [
+                  ["Nigeria", "234"], ["Kenya", "254"], ["South Africa", "27"], ["India", "91"], ["Ghana", "233"],
+                  ["United States", "1"], ["United Kingdom", "44"], ["Germany", "49"], ["France", "33"], ["Canada", "1"],
+                  ["Australia", "61"], ["United Arab Emirates", "971"], ["Japan", "81"], ["Brazil", "55"],
+                ].find((row) => row[0] === next);
+                if (match) setPhoneCountryCode(match[1]);
+              }}
+              className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+              required
+            >
+              {["Nigeria", "Kenya", "South Africa", "India", "Ghana", "United States", "United Kingdom", "Germany", "France", "Canada", "Australia", "United Arab Emirates", "Japan", "Brazil"].map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+            <label className="text-xs text-muted">Phone country code</label>
+            <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Phone number</label>
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Referrer Code (required)</label>
-            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required placeholder="Enter the Admin referrer code" />
+            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter the Admin referrer code" />
             <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>

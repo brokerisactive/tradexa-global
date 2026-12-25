@@ -1,0 +1,405 @@
+import { createServerFn } from "@tanstack/react-start";
+import { resolveAccess } from "@/lib/access.server";
+import { authMiddleware } from "@/lib/auth/middleware";
+import {
+  adjustWalletBalance,
+  attachDepositProof,
+  confirmDeposit,
+  convertCurrency,
+  createMt5Account,
+  createTicket,
+  decideVerification,
+  decideWithdrawal,
+  findRecipient,
+  listLedger,
+  listMt5Accounts,
+  listPendingDeposits,
+  listPendingWithdrawals,
+  listTicketMessages,
+  listTickets,
+  listTradingHistory,
+  listVerificationQueue,
+  listWallet,
+  loadClientGate,
+  paymentDetailsFor,
+  previewConversion,
+  rejectDeposit,
+  replyTicket,
+  requestDeposit,
+  requestWithdrawal,
+  savePaymentAccount,
+  setAccountStatus,
+  submitVerification,
+  transferMt5ToMt5,
+  transferMt5ToWallet,
+  transferToCustomer,
+  transferWalletToMt5,
+  verificationHistory,
+} from "@/lib/finance.server";
+import { asAccountStatus } from "@/lib/account-permissions";
+
+function clientIdOf(viewer: { role: string; clientId: string | null }) {
+  if (viewer.role !== "client" || !viewer.clientId) throw new Error("Customer wallet only.");
+  return viewer.clientId;
+}
+
+function amountOf(value: unknown) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) throw new Error("Enter an amount up to 1,000,000.");
+  return Math.round(amount * 10000) / 10000;
+}
+
+export const getWalletHome = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const clientId = clientIdOf(viewer);
+    return {
+      wallet: await listWallet(clientId),
+      accounts: await listMt5Accounts(clientId),
+      gate: await loadClientGate(clientId),
+    };
+  });
+
+export const previewFx = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { from: string; to: string; amount: number }) => ({
+    from: String(data.from ?? "").toUpperCase(),
+    to: String(data.to ?? "").toUpperCase(),
+    amount: amountOf(data.amount),
+  }))
+  .handler(async ({ data }) => previewConversion(data.from, data.to, data.amount));
+
+export const confirmFx = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { from: string; to: string; amount: number }) => ({
+    from: String(data.from ?? "").toUpperCase(),
+    to: String(data.to ?? "").toUpperCase(),
+    amount: amountOf(data.amount),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return convertCurrency(clientIdOf(viewer), data.from, data.to, data.amount);
+  });
+
+export const createTradingAccount = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { kind: string; leverage: number; currency: string }) => ({
+    kind: String(data.kind ?? "real"),
+    leverage: Number(data.leverage) || 100,
+    currency: String(data.currency ?? "USD").toUpperCase(),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return createMt5Account(clientIdOf(viewer), data);
+  });
+
+export const moveFunds = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: {
+    kind: "wallet_mt5" | "mt5_wallet" | "mt5_mt5" | "wallet_wallet";
+    amount: number;
+    currency?: string;
+    accountId?: string;
+    fromAccountId?: string;
+    toAccountId?: string;
+    recipient?: string;
+    idempotencyKey: string;
+  }) => ({
+    kind: data.kind,
+    amount: amountOf(data.amount),
+    currency: String(data.currency ?? "USD").toUpperCase(),
+    accountId: String(data.accountId ?? ""),
+    fromAccountId: String(data.fromAccountId ?? ""),
+    toAccountId: String(data.toAccountId ?? ""),
+    recipient: String(data.recipient ?? ""),
+    idempotencyKey: String(data.idempotencyKey ?? "").slice(0, 80),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const clientId = clientIdOf(viewer);
+    if (!data.idempotencyKey) throw new Error("Missing transfer key.");
+    if (data.kind === "wallet_mt5") {
+      return transferWalletToMt5({ clientId, accountId: data.accountId, currency: data.currency, amount: data.amount, idempotencyKey: data.idempotencyKey });
+    }
+    if (data.kind === "mt5_wallet") {
+      return transferMt5ToWallet({ clientId, accountId: data.accountId, amount: data.amount, idempotencyKey: data.idempotencyKey });
+    }
+    if (data.kind === "mt5_mt5") {
+      return transferMt5ToMt5({
+        clientId,
+        fromAccountId: data.fromAccountId,
+        toAccountId: data.toAccountId,
+        amount: data.amount,
+        idempotencyKey: data.idempotencyKey,
+      });
+    }
+    return transferToCustomer({
+      clientId,
+      recipient: data.recipient,
+      currency: data.currency,
+      amount: data.amount,
+      idempotencyKey: data.idempotencyKey,
+    });
+  });
+
+export const lookupRecipient = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { query: string }) => ({ query: String(data.query ?? "") }))
+  .handler(async ({ data }) => findRecipient(data.query));
+
+export const startDeposit = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { currency: string; amount: number; autoMt5Id?: string | null }) => ({
+    currency: String(data.currency ?? "USD").toUpperCase(),
+    amount: amountOf(data.amount),
+    autoMt5Id: data.autoMt5Id ? String(data.autoMt5Id) : null,
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return requestDeposit({ clientId: clientIdOf(viewer), ...data });
+  });
+
+export const uploadDepositProof = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { depositId: string; fileName: string; fileData: string }) => ({
+    depositId: String(data.depositId ?? ""),
+    fileName: String(data.fileName ?? "proof"),
+    fileData: String(data.fileData ?? ""),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return attachDepositProof(clientIdOf(viewer), data.depositId, data.fileName, data.fileData);
+  });
+
+export const startWithdrawal = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { currency: string; amount: number; destination: string }) => ({
+    currency: String(data.currency ?? "USD").toUpperCase(),
+    amount: amountOf(data.amount),
+    destination: String(data.destination ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    if (data.destination.length < 4) throw new Error("Enter payout destination details.");
+    const viewer = await resolveAccess(context.userId);
+    return requestWithdrawal({ clientId: clientIdOf(viewer), ...data });
+  });
+
+export const getFinanceHistory = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((data: { category?: string | null } | undefined) => ({ category: data?.category ? String(data.category) : null }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const clientId = clientIdOf(viewer);
+    return {
+      ledger: await listLedger(clientId, data.category),
+      trades: await listTradingHistory(clientId),
+    };
+  });
+
+export const getProfileFinance = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const clientId = clientIdOf(viewer);
+    return {
+      gate: await loadClientGate(clientId),
+      history: await verificationHistory(clientId),
+    };
+  });
+
+export const sendVerification = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { docType: string; details: string; fileName?: string | null; fileData?: string | null }) => ({
+    docType: String(data.docType ?? "").trim(),
+    details: String(data.details ?? "").trim(),
+    fileName: data.fileName ? String(data.fileName) : null,
+    fileData: data.fileData ? String(data.fileData) : null,
+  }))
+  .handler(async ({ context, data }) => {
+    if (data.docType.length < 2 || data.details.length < 4) throw new Error("Enter the document type and details.");
+    const viewer = await resolveAccess(context.userId);
+    return submitVerification(clientIdOf(viewer), data.docType, data.details, data.fileName, data.fileData);
+  });
+
+export const openSupportTicket = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { subject: string; body: string }) => ({
+    subject: String(data.subject ?? "").trim(),
+    body: String(data.body ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    if (data.subject.length < 3 || data.body.length < 3) throw new Error("Enter a subject and message.");
+    const viewer = await resolveAccess(context.userId);
+    return createTicket(clientIdOf(viewer), viewer, data.subject, data.body);
+  });
+
+export const getSupportInbox = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    return listTickets(viewer);
+  });
+
+export const getSupportThread = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { ticketId: string }) => ({ ticketId: String(data.ticketId ?? "") }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return listTicketMessages(data.ticketId, viewer);
+  });
+
+export const sendSupportReply = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { ticketId: string; body: string }) => ({
+    ticketId: String(data.ticketId ?? ""),
+    body: String(data.body ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    if (data.body.length < 2) throw new Error("Write a reply.");
+    const viewer = await resolveAccess(context.userId);
+    return replyTicket(data.ticketId, viewer, data.body);
+  });
+
+function text(value: unknown) {
+  if (value == null) return "";
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+function num(value: unknown) {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export const getAdminFinance = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const deposits = (await listPendingDeposits(viewer)) as Array<Record<string, unknown>>;
+    const withdrawals = (await listPendingWithdrawals(viewer)) as Array<Record<string, unknown>>;
+    const verifications = (await listVerificationQueue(viewer)) as Array<Record<string, unknown>>;
+    const tickets = await listTickets(viewer);
+    return {
+      deposits: deposits.map((row) => ({
+        id: text(row.id),
+        ref: text(row.ref),
+        currency: text(row.currency),
+        amount: num(row.amount),
+        status: text(row.status),
+        proof_name: text(row.proof_name),
+        proof_data: text(row.proof_data),
+      })),
+      withdrawals: withdrawals.map((row) => ({
+        id: text(row.id),
+        ref: text(row.ref),
+        currency: text(row.currency),
+        amount: num(row.amount),
+        status: text(row.status),
+        destination: text(row.destination),
+      })),
+      verifications: verifications.map((row) => ({
+        id: text(row.id),
+        client_id: text(row.client_id),
+        name: text(row.name),
+        doc_type: text(row.doc_type),
+        details: text(row.details),
+        verification_status: text(row.verification_status),
+      })),
+      tickets: tickets.map((row) => ({
+        id: row.id,
+        subject: row.subject,
+        status: row.status,
+        client_id: row.client_id,
+      })),
+    };
+  });
+
+export const reviewDeposit = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { ref: string; approve: boolean; amount?: number; note?: string }) => ({
+    ref: String(data.ref ?? ""),
+    approve: Boolean(data.approve),
+    amount: Number(data.amount ?? 0),
+    note: String(data.note ?? ""),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    if (data.approve) return confirmDeposit({ depositRef: data.ref, amount: data.amount, actor: viewer, note: data.note });
+    return rejectDeposit(data.ref, viewer, data.note || "Rejected");
+  });
+
+export const reviewWithdrawal = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { ref: string; approve: boolean; payoutRef?: string; note?: string }) => ({
+    ref: String(data.ref ?? ""),
+    approve: Boolean(data.approve),
+    payoutRef: String(data.payoutRef ?? ""),
+    note: String(data.note ?? ""),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return decideWithdrawal({ ref: data.ref, actor: viewer, approve: data.approve, payoutRef: data.payoutRef, note: data.note });
+  });
+
+export const reviewVerification = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string; decision: "approved" | "rejected"; note: string }) => ({
+    clientId: String(data.clientId ?? ""),
+    decision: data.decision === "rejected" ? "rejected" as const : "approved" as const,
+    note: String(data.note ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    if (data.note.length < 2) throw new Error("Add a decision note.");
+    const viewer = await resolveAccess(context.userId);
+    return decideVerification({ clientId: data.clientId, actor: viewer, decision: data.decision, note: data.note });
+  });
+
+export const updateClientAccountStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string; status: string }) => ({
+    clientId: String(data.clientId ?? ""),
+    status: asAccountStatus(data.status),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return setAccountStatus(data.clientId, viewer, data.status);
+  });
+
+export const postWalletAdjustment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string; currency: string; amount: number; category: "Adjustment" | "Refund"; note: string }) => ({
+    clientId: String(data.clientId ?? ""),
+    currency: String(data.currency ?? "USD").toUpperCase(),
+    amount: Number(data.amount),
+    category: data.category === "Refund" ? "Refund" as const : "Adjustment" as const,
+    note: String(data.note ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    if (!Number.isFinite(data.amount) || data.amount === 0) throw new Error("Enter a non-zero amount.");
+    if (data.note.length < 2) throw new Error("Add a note.");
+    const viewer = await resolveAccess(context.userId);
+    return adjustWalletBalance({ ...data, actor: viewer });
+  });
+
+export const saveAdminPaymentAccount = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { currency: string; label: string; details: string; asDefault?: boolean }) => ({
+    currency: String(data.currency ?? "USD").toUpperCase(),
+    label: String(data.label ?? "").trim(),
+    details: String(data.details ?? "").trim(),
+    asDefault: Boolean(data.asDefault),
+  }))
+  .handler(async ({ context, data }) => {
+    if (data.label.length < 2 || data.details.length < 4) throw new Error("Enter the payment account label and details.");
+    const viewer = await resolveAccess(context.userId);
+    return savePaymentAccount(viewer, data);
+  });
+
+export const getDepositPaymentHint = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { currency: string }) => ({ currency: String(data.currency ?? "USD").toUpperCase() }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return paymentDetailsFor(clientIdOf(viewer), data.currency);
+  });

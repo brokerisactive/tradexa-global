@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Area,
   AreaChart,
@@ -15,6 +16,9 @@ import type { Book, ClientNote, OrderType, Person, Side, Viewer, WalletKind } fr
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
 import { listReferrerCodes, createReferrerCode, updateReferrerCode, adjustWallet, setNonSignalRule, getNonSignalRule } from "@/lib/rules.functions";
+import { AdminShell } from "@/components/admin-shell";
+import { getAdminDirectory, getReferredClientList } from "@/lib/admin-clients.functions";
+import type { ReferredClient, TechnicianDirectory } from "@/lib/admin-clients.server";
 
 const RANGES: { key: RangeKey; label: string }[] = [
   { key: "5d", label: "5D" },
@@ -76,7 +80,13 @@ function messageOf(error: unknown) {
   return "The order book is unavailable right now.";
 }
 
-export function Desk() {
+export function Desk({
+  initialWallet = "demo",
+  clientChrome = false,
+}: {
+  initialWallet?: WalletKind;
+  clientChrome?: boolean;
+} = {}) {
   const watchlist = usePortfolio((s) => s.watchlist);
   const selected = usePortfolio((s) => s.selected);
   const select = usePortfolio((s) => s.select);
@@ -114,7 +124,11 @@ export function Desk() {
   const [noting, setNoting] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [roleBusy, setRoleBusy] = useState<string | null>(null);
-  const [wallet, setWallet] = useState<WalletKind>("demo");
+  const [wallet, setWallet] = useState<WalletKind>(initialWallet);
+
+  useEffect(() => {
+    setWallet(initialWallet);
+  }, [initialWallet]);
   const [fundAmount, setFundAmount] = useState("1000");
   const [funding, setFunding] = useState(false);
   const [signalSide, setSignalSide] = useState<Side>("buy");
@@ -131,6 +145,8 @@ export function Desk() {
   const [adminCodeSent, setAdminCodeSent] = useState(false);
   const [adminCodeBusy, setAdminCodeBusy] = useState(false);
   const [adminPreviewCode, setAdminPreviewCode] = useState<string | null>(null);
+  const [directory, setDirectory] = useState<TechnicianDirectory | null>(null);
+  const [managedClients, setManagedClients] = useState<ReferredClient[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -310,6 +326,29 @@ export function Desk() {
       live = false;
     };
   }, [admin]);
+
+  useEffect(() => {
+    if (!technician) {
+      setDirectory(null);
+      setManagedClients([]);
+      return;
+    }
+    let live = true;
+    void Promise.all([getAdminDirectory(), getReferredClientList()])
+      .then(([nextDirectory, nextClients]) => {
+        if (!live) return;
+        setDirectory(nextDirectory);
+        setManagedClients(nextClients);
+      })
+      .catch(() => {
+        if (!live) return;
+        setDirectory(null);
+        setManagedClients([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [technician, flash]);
 
   useEffect(() => {
     if (!flash) return;
@@ -608,9 +647,9 @@ export function Desk() {
 
   const stroke = quote && quote.change < 0 ? "var(--color-down)" : "var(--color-up)";
 
-  return (
-    <main className="min-h-screen bg-bg text-fg">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 sm:px-6">
+  const desk = (
+    <main className={clientChrome ? "bg-bg text-fg" : "min-h-screen bg-bg text-fg"}>
+      <div className={`mx-auto flex w-full max-w-6xl flex-col gap-4 ${clientChrome ? "py-1" : "px-4 py-5 sm:px-6"}`}>
         {technician && techView === "desk" && (
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-xl">Non-signal trade rule</h2>
@@ -657,6 +696,9 @@ export function Desk() {
                 setAdminCodeSent(false); setAdminPreviewCode(null);
                 const rows = await getPeople();
                 setPeople(rows);
+                const nextDirectory = await getAdminDirectory();
+                setDirectory(nextDirectory);
+                setManagedClients(await getReferredClientList());
               } catch (err) {
                 setAccountError(err instanceof Error ? err.message : "Could not create admin.");
               } finally {
@@ -698,7 +740,7 @@ export function Desk() {
             {accountError && <p className="mt-3 text-sm text-down">{accountError}</p>}
             {flash && <p className="mt-3 text-sm text-up">{flash}</p>}
             <ul className="mt-6 divide-y divide-border">
-              {people.filter(p => p.role === "admin" || p.role === "technician").map(p => (
+              {people.filter(p => p.role === "technician").map(p => (
                 <li key={p.userId} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
                   <span>{p.name} · {p.email}</span>
                   <span className="flex items-center gap-2">
@@ -708,13 +750,50 @@ export function Desk() {
                 </li>
               ))}
             </ul>
+            <div className="mt-6 grid gap-3">
+              {(directory?.admins ?? []).map((adminRow) => (
+                <article key={adminRow.userId} className="rounded-xl border border-border bg-surface-2 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-medium">{adminRow.name}</h3>
+                      <p className="text-xs text-muted">{adminRow.email || "No email"}</p>
+                      <p className="mt-1 text-xs text-muted">
+                        Referrer {adminRow.referrerCodes.join(", ") || "none"} · {adminRow.clients.length} linked user{adminRow.clients.length === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <span className="text-xs tracking-wide text-muted uppercase">admin</span>
+                  </div>
+                  {adminRow.clients.length === 0 ? (
+                    <p className="mt-3 text-sm text-muted">No users have registered with this Admin’s code yet.</p>
+                  ) : (
+                    <ul className="mt-3 divide-y divide-border">
+                      {adminRow.clients.map((client) => (
+                        <li key={client.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                          <span>
+                            {client.name} · {client.code}
+                            <span className="block text-xs text-muted">Real ${client.realCash.toFixed(2)}</span>
+                          </span>
+                          <Link
+                            to="/admin/clients/$clientId"
+                            params={{ clientId: client.id }}
+                            className="inline-flex h-11 items-center rounded-xl border border-border px-3 text-sm"
+                          >
+                            Manage wallet
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              ))}
+            </div>
           </section>
         )}
         {technician && techView === "clients" && (
           <>
             <div className="mt-6 rounded-xl border border-border bg-surface-2 p-4">
               <h3 className="font-medium">Adjust wallet balance</h3>
-              <p className="mt-1 text-xs text-muted">Increase or decrease demo/real balance for users who used your referrer code.</p>
+              <p className="mt-1 text-xs text-muted">Increase or decrease demo/real balance for any client. Open a client below for the full Real wallet tools.</p>
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 const fd = new FormData(e.currentTarget);
@@ -746,23 +825,47 @@ export function Desk() {
 
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-2xl">Manage User/Client</h2>
-            <p className="mt-2 text-sm text-muted">View and manage all client accounts.</p>
+            <p className="mt-2 text-sm text-muted">View every client, the Admin they registered under, and open Real wallet management.</p>
             <ul className="mt-4 divide-y divide-border">
-              {clients.map(c => (
-                <li key={c.id} className="flex items-center justify-between py-2 text-sm">
-                  <span>{c.name} · {c.code}</span>
-                  <span className="text-muted">{c.status}</span>
-                </li>
-              ))}
+              {(managedClients.length ? managedClients : clients).map((c) => {
+                const managed = managedClients.find((row) => row.id === c.id);
+                return (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                    <span>
+                      <span className="block font-medium">{c.name} · {c.code}</span>
+                      <span className="text-xs text-muted">
+                        {managed?.adminName ? `${managed.adminName}` : "Unassigned"}
+                        {managed?.referrerCode ? ` · ${managed.referrerCode}` : ""}
+                        {managed ? ` · Real $${managed.realCash.toFixed(2)}` : ""}
+                        {` · ${c.status}`}
+                      </span>
+                    </span>
+                    <Link
+                      to="/admin/clients/$clientId"
+                      params={{ clientId: c.id }}
+                      className="inline-flex h-11 items-center rounded-xl bg-primary px-3 text-sm font-medium text-primary-fg"
+                    >
+                      Manage wallet
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </section>
           </>
         )}
 
         <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
-          <a href="/" className="flex min-w-0 items-center gap-3">
-            <img src="/logo.png" alt="Tradexa Global" className="h-12 w-auto max-w-[220px] object-contain sm:h-14" />
-          </a>
+          {clientChrome ? (
+            <div>
+              <p className="text-xs font-medium tracking-widest text-primary uppercase">Trading Desk</p>
+              <h1 className="font-display text-2xl">Place and manage orders</h1>
+            </div>
+          ) : (
+            <a href="/" className="flex min-w-0 items-center gap-3">
+              <img src="/logo.png" alt="Tradexa Global" className="h-12 w-auto max-w-[220px] object-contain sm:h-14" />
+            </a>
+          )}
           <dl className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:gap-8 sm:text-right">
             <div>
               <dt className="text-xs text-muted">
@@ -792,6 +895,9 @@ export function Desk() {
                 <button type="button" onClick={() => setTechView("desk")} className={`h-9 rounded-lg px-3 text-sm ${techView === "desk" ? "bg-primary text-primary-fg" : "border border-border"}`}>Trading Desk</button>
                 <button type="button" onClick={() => setTechView("admins")} className={`h-9 rounded-lg px-3 text-sm ${techView === "admins" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage Admin</button>
                 <button type="button" onClick={() => setTechView("clients")} className={`h-9 rounded-lg px-3 text-sm ${techView === "clients" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage User/Client</button>
+                <Link to="/admin" className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm">
+                  Admin desk
+                </Link>
               </>
             )}
             {role && role !== "client" && (
@@ -1482,6 +1588,15 @@ export function Desk() {
       </div>
     </main>
   );
+
+  if (role === "admin" || role === "technician") {
+    return (
+      <AdminShell accountMenu={false} role={role}>
+        {desk}
+      </AdminShell>
+    );
+  }
+  return desk;
 }
 
 function statusLabel(status: string) {

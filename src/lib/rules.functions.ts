@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { assertAdmin, assertTechnician, resolveAccess } from "@/lib/access.server";
+import { applySignedWalletDelta } from "@/lib/admin-clients.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { NonSignalRule, ReferrerCode, RuleDirection, WalletKind } from "@/lib/orders.types";
@@ -105,21 +106,12 @@ export const adjustWallet = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     assertAdmin(viewer);
-    const sql = await getSql();
-    // Ensure the client belongs to one of this admin's referrer codes (or technician can do any)
-    if (viewer.role === "admin") {
-      const ok = await sql`
-        select 1 from clients c
-        join referrer_codes rc on rc.id = c.referrer_code_id
-        where c.id = ${data.clientId} and rc.admin_user_id = ${viewer.userId}
-      `;
-      if (!ok.length) throw new Error("You can only manage users who used your referrer code.");
-    }
-    await sql.query(
-      `update wallets set cash = cash + $1 where client_id = $2 and kind = $3`,
-      [data.amount, data.clientId, data.wallet],
-    );
-    return { ok: true, message: `Adjusted ${data.wallet} wallet by $${data.amount}` };
+    return applySignedWalletDelta({
+      viewer,
+      clientId: data.clientId,
+      wallet: data.wallet === "real" ? "real" : "demo",
+      amount: data.amount,
+    });
   });
 
 export const setNonSignalRule = createServerFn({ method: "POST" })

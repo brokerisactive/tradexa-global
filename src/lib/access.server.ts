@@ -86,6 +86,8 @@ async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
   `;
   if (existing[0]) {
     await attachReferrer(sql, user, existing[0].id);
+    const { ensureFinance } = await import("@/lib/finance.server");
+    await ensureFinance(existing[0].id);
     return existing[0].id;
   }
 
@@ -112,6 +114,8 @@ async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
           [rows[0].id, STARTING_CASH],
         );
         await attachReferrer(sql, user, rows[0].id);
+        const { ensureFinance } = await import("@/lib/finance.server");
+        await ensureFinance(rows[0].id);
         return rows[0].id;
       }
     } catch (error) {
