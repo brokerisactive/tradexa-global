@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   availableFunds,
@@ -8,6 +9,7 @@ import {
   walletOpenPnl,
 } from "@/lib/dashboard-math";
 import { money, signedMoney, tone, useCustomerDashboard, when } from "@/lib/use-customer-dashboard";
+import { WalletAmount } from "@/components/wallet-amount";
 
 function StatCard({
   label,
@@ -15,8 +17,8 @@ function StatCard({
   hint,
 }: {
   label: string;
-  value: string;
-  hint?: string;
+  value: ReactNode;
+  hint?: ReactNode;
 }) {
   return (
     <article className="rounded-2xl border border-white/10 bg-[#161616] p-4">
@@ -59,7 +61,12 @@ export function CustomerDashboard() {
         <StatCard
           label="Total account balance"
           value={money(balance)}
-          hint={`Real ${money(data.real.cash)} · Demo ${money(data.demo.cash)}`}
+          hint={
+            <>
+              Real <WalletAmount amount={data.real.cash} kind="real" /> · Demo{" "}
+              <WalletAmount amount={data.demo.cash} kind="demo" />
+            </>
+          }
         />
         <StatCard
           label="Total equity"
@@ -91,9 +98,15 @@ export function CustomerDashboard() {
                 <p className="text-xs tracking-[0.16em] text-white/50 uppercase">
                   {wallet.kind === "demo" ? "Demo account" : "Real account"}
                 </p>
-                <p className="mt-2 font-display text-2xl tabular-nums">{money(wallet.cash)}</p>
-                <p className={`mt-1 text-sm tabular-nums ${tone(pnl)}`}>Open P&L {signedMoney(pnl)}</p>
-                <p className="mt-1 text-xs text-white/50">Available {money(wallet.freeCash)}</p>
+                <p className="mt-2 font-display text-2xl tabular-nums">
+                  <WalletAmount amount={wallet.cash} kind={wallet.kind} />
+                </p>
+                <p className={`mt-1 text-sm tabular-nums ${tone(pnl)}`}>
+                  Open P&L <WalletAmount amount={pnl} kind={wallet.kind} signed />
+                </p>
+                <p className="mt-1 text-xs text-white/50">
+                  Available <WalletAmount amount={wallet.freeCash} kind={wallet.kind} />
+                </p>
                 <Link
                   to="/desk"
                   search={{ wallet: wallet.kind }}
@@ -174,7 +187,9 @@ export function CustomerDashboard() {
                       {row.wallet} · {row.status} · {when(row.createdAt)}
                     </p>
                   </div>
-                  <p className="tabular-nums">{money(row.amount)}</p>
+                  <p className="tabular-nums">
+                    <WalletAmount amount={row.amount} kind={row.wallet} />
+                  </p>
                 </li>
               ))}
             </ul>

@@ -199,6 +199,9 @@ export async function listPeople(): Promise<Person[]> {
 
 export async function setPersonRole(actorId: string, userId: string, role: Role): Promise<Person[]> {
   const sql = await getSql();
+  if (actorId === userId && role !== "technician") {
+    throw new Error("TwinkleTechnician cannot change their own role.");
+  }
   if (role === "client") {
     const admins = await sql<{ n: number | string }>`
       select count(*) as n from staff where role = 'admin' and user_id <> ${userId}
@@ -206,7 +209,7 @@ export async function setPersonRole(actorId: string, userId: string, role: Role)
     const left = Number(admins[0]?.n ?? 0);
     const target = await sql<{ role: string }>`select role from staff where user_id = ${userId}`;
     if (target[0]?.role === "admin" && left < 1) {
-      throw new Error("Keep at least one admin.");
+      throw new Error("Keep at least one Admin.");
     }
     await sql`delete from staff where user_id = ${userId}`;
   } else {

@@ -58,6 +58,14 @@ export const createReferrerCode = createServerFn({ method: "POST" })
     const viewer = await resolveAccess(context.userId);
     assertTechnician(viewer);
     const sql = await getSql();
+    const admin = await sql<{ user_id: string }>`select user_id from staff where user_id = ${data.adminUserId} and role = 'admin'`;
+    if (!admin[0]) throw new Error("Referrer codes can only be assigned to an Admin.");
+    const taken = await sql<{ code: string }>`
+      select code from referrer_codes where code = ${data.code}
+      union
+      select referrer_code as code from staff where referrer_code = ${data.code}
+    `;
+    if (taken[0]) throw new Error("That referrer code is already in use.");
     const id = crypto.randomUUID();
     await sql.query(
       `insert into referrer_codes (id, admin_user_id, code, wallet_address, wallet_type) values ($1, $2, $3, $4, $5)`,

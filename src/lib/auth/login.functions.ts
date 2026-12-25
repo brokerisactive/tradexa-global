@@ -45,12 +45,17 @@ export const checkReferrerCode = createServerFn({ method: "POST" })
     `;
     if (Number(catalog[0]?.n ?? 0) === 0) return { ok: true, code: data.code };
     const rows = await sql<{ code: string }>`
-      select code from referrer_codes where code = ${data.code}
+      select rc.code
+      from referrer_codes rc
+      join staff s on s.user_id = rc.admin_user_id
+      where rc.code = ${data.code} and s.role = 'admin'
       union
-      select referrer_code as code from staff where referrer_code = ${data.code}
+      select s.referrer_code as code
+      from staff s
+      where s.referrer_code = ${data.code} and s.role = 'admin'
       limit 1
     `;
-    if (!rows[0]) throw new Error("That referrer code is not valid.");
+    if (!rows[0]) throw new Error("Enter a valid Admin referrer code.");
     return { ok: true, code: data.code };
   });
 

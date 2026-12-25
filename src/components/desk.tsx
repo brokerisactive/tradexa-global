@@ -11,14 +11,14 @@ import {
 import { Bookmark, BookmarkCheck, Search } from "lucide-react";
 import { getHistory, getQuotes, searchSymbols } from "@/lib/market.functions";
 import type { Bar, Quote, RangeKey, SearchHit } from "@/lib/market-types";
-import { getBook, getNotes, getPeople, getViewer, openAccount, pullOrder, setAccountStatus, setRole, submitOrder, writeNote, fundAccount, postSignal, retireSignal, createAdmin, sendAdminCode } from "@/lib/orders.functions";
-import type { Book, ClientNote, OrderType, Person, Side, Viewer, WalletKind } from "@/lib/orders.types";
+import { getBook, getNotes, getViewer, openAccount, pullOrder, setAccountStatus, submitOrder, writeNote, fundAccount, postSignal, retireSignal } from "@/lib/orders.functions";
+import type { Book, ClientNote, OrderType, Side, Viewer, WalletKind } from "@/lib/orders.types";
 import { usePortfolio } from "@/lib/portfolio";
 import { UserButton } from "@/lib/auth/gates";
-import { listReferrerCodes, createReferrerCode, updateReferrerCode, adjustWallet, setNonSignalRule, getNonSignalRule } from "@/lib/rules.functions";
+import { setNonSignalRule } from "@/lib/rules.functions";
 import { AdminShell } from "@/components/admin-shell";
-import { getAdminDirectory, getReferredClientList } from "@/lib/admin-clients.functions";
-import type { ReferredClient, TechnicianDirectory } from "@/lib/admin-clients.server";
+import { WalletAmount } from "@/components/wallet-amount";
+import { roleLabel } from "@/lib/role-labels";
 
 const RANGES: { key: RangeKey; label: string }[] = [
   { key: "5d", label: "5D" },
@@ -122,8 +122,6 @@ export function Desk({
   const [notes, setNotes] = useState<ClientNote[]>([]);
   const [noteBody, setNoteBody] = useState("");
   const [noting, setNoting] = useState(false);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [roleBusy, setRoleBusy] = useState<string | null>(null);
   const [wallet, setWallet] = useState<WalletKind>(initialWallet);
 
   useEffect(() => {
@@ -135,18 +133,6 @@ export function Desk({
   const [signalSymbol, setSignalSymbol] = useState("AAPL");
   const [signalNote, setSignalNote] = useState("");
   const [signalBusy, setSignalBusy] = useState(false);
-  const [techView, setTechView] = useState<"desk" | "admins" | "clients">("desk");
-  const [adminEmail, setAdminEmail] = useState("");
-  const [adminName, setAdminName] = useState("");
-  const [adminPassword, setAdminPassword] = useState("");
-  const [adminCode, setAdminCode] = useState("");
-  const [adminBusy, setAdminBusy] = useState(false);
-  const [adminVerifyCode, setAdminVerifyCode] = useState("");
-  const [adminCodeSent, setAdminCodeSent] = useState(false);
-  const [adminCodeBusy, setAdminCodeBusy] = useState(false);
-  const [adminPreviewCode, setAdminPreviewCode] = useState<string | null>(null);
-  const [directory, setDirectory] = useState<TechnicianDirectory | null>(null);
-  const [managedClients, setManagedClients] = useState<ReferredClient[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -204,7 +190,6 @@ export function Desk({
   const role = viewer?.role ?? book?.viewer.role;
   const technician = role === "technician";
   const staff = technician || role === "admin" || role === "support";
-  const admin = technician || role === "admin";
   const visibleClients = clients.filter((client) => {
     const q = lookup.trim().toLowerCase();
     if (!q) return true;
@@ -309,46 +294,6 @@ export function Desk({
     };
   }, [staff, selectedClient?.id]);
 
-  useEffect(() => {
-    if (!admin) {
-      setPeople([]);
-      return;
-    }
-    let live = true;
-    void getPeople()
-      .then((rows) => {
-        if (live) setPeople(rows);
-      })
-      .catch(() => {
-        if (live) setPeople([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [admin]);
-
-  useEffect(() => {
-    if (!technician) {
-      setDirectory(null);
-      setManagedClients([]);
-      return;
-    }
-    let live = true;
-    void Promise.all([getAdminDirectory(), getReferredClientList()])
-      .then(([nextDirectory, nextClients]) => {
-        if (!live) return;
-        setDirectory(nextDirectory);
-        setManagedClients(nextClients);
-      })
-      .catch(() => {
-        if (!live) return;
-        setDirectory(null);
-        setManagedClients([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [technician, flash]);
 
   useEffect(() => {
     if (!flash) return;
@@ -394,7 +339,7 @@ export function Desk({
   async function submit() {
     const accountId = clientId ?? book?.selectedId;
     if (!accountId) {
-      setTicketError("Choose a client before sending an order.");
+      setTicketError("Choose a Customer before sending an order.");
       return;
     }
     if (selectedClient?.status === "restricted") {
@@ -447,7 +392,7 @@ export function Desk({
     event.preventDefault();
     const name = accountName.trim();
     if (name.length < 2) {
-      setAccountError("Enter a client name.");
+      setAccountError("Enter a Customer name.");
       return;
     }
     setOpening(true);
@@ -610,35 +555,6 @@ export function Desk({
     }
   }
 
-  async function changeRole(userId: string, role: Person["role"]) {
-    setRoleBusy(userId);
-    setAccountError(null);
-    try {
-      const rows = await setRole({ data: { userId, role } });
-      setPeople(rows);
-      setFlash(`Updated role to ${role}.`);
-    } catch (error) {
-      setAccountError(messageOf(error));
-    } finally {
-      setRoleBusy(null);
-    }
-  }
-
-  async function sendAdminVerificationCode() {
-    setAdminCodeBusy(true);
-    setAccountError(null);
-    try {
-      const result = await sendAdminCode({ data: { email: adminEmail } });
-      setAdminCodeSent(true);
-      setAdminPreviewCode(result.previewCode);
-      setFlash(result.message);
-    } catch (error) {
-      setAccountError(error instanceof Error ? error.message : "Could not send the verification code.");
-    } finally {
-      setAdminCodeBusy(false);
-    }
-  }
-
   const visibleOrders = orders.filter((order) => {
     if (blotter === "working") return order.status === "working";
     if (blotter === "client") return order.clientId === (clientId ?? book?.selectedId);
@@ -650,7 +566,7 @@ export function Desk({
   const desk = (
     <main className={clientChrome ? "bg-bg text-fg" : "min-h-screen bg-bg text-fg"}>
       <div className={`mx-auto flex w-full max-w-6xl flex-col gap-4 ${clientChrome ? "py-1" : "px-4 py-5 sm:px-6"}`}>
-        {technician && techView === "desk" && (
+        {technician && (
           <section className="rounded-2xl border border-border bg-surface p-5">
             <h2 className="font-display text-xl">Non-signal trade rule</h2>
             <p className="mt-1 text-sm text-muted">Applies to trades placed without a signal. Runs continuously in the background.</p>
@@ -681,180 +597,6 @@ export function Desk({
           </section>
         )}
 
-        {technician && techView === "admins" && (
-          <section className="rounded-2xl border border-border bg-surface p-5">
-            <h2 className="font-display text-2xl">Manage Admin</h2>
-            <p className="mt-2 text-sm text-muted">Create Admin accounts and assign a unique referrer code. Users must enter that code when signing up. Send a verification code to the admin email and enter it before the account is created.</p>
-            <form onSubmit={async (e) => {
-              e.preventDefault();
-              setAdminBusy(true);
-              setAccountError(null);
-              try {
-                const result = await createAdmin({ data: { email: adminEmail, name: adminName, password: adminPassword, referrerCode: adminCode, verificationCode: adminVerifyCode } });
-                setFlash(result.message);
-                setAdminEmail(""); setAdminName(""); setAdminPassword(""); setAdminCode(""); setAdminVerifyCode("");
-                setAdminCodeSent(false); setAdminPreviewCode(null);
-                const rows = await getPeople();
-                setPeople(rows);
-                const nextDirectory = await getAdminDirectory();
-                setDirectory(nextDirectory);
-                setManagedClients(await getReferredClientList());
-              } catch (err) {
-                setAccountError(err instanceof Error ? err.message : "Could not create admin.");
-              } finally {
-                setAdminBusy(false);
-              }
-            }} className="mt-4 grid gap-2 sm:grid-cols-2">
-              <input value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Admin name" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
-              <input type="email" value={adminEmail} onChange={(e) => {
-                setAdminEmail(e.target.value);
-                setAdminCodeSent(false);
-                setAdminPreviewCode(null);
-              }} placeholder="Email" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
-              <input type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="Temporary password" minLength={8} className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
-              <input value={adminCode} onChange={(e) => setAdminCode(e.target.value)} placeholder="Referrer code (e.g. ADMIN01)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
-              <input
-                value={adminVerifyCode}
-                onChange={(e) => setAdminVerifyCode(e.target.value.replace(/\D+/g, "").slice(0, 6))}
-                placeholder="6-digit verification code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                className="h-11 rounded-xl border border-border bg-surface-2 px-3 sm:col-span-2"
-                required
-              />
-              <button
-                type="button"
-                disabled={adminCodeBusy || !adminEmail}
-                onClick={() => void sendAdminVerificationCode()}
-                className="h-11 rounded-xl border border-border text-sm disabled:opacity-40"
-              >
-                {adminCodeBusy ? "Sending…" : adminCodeSent ? "Resend code" : "Send verification code"}
-              </button>
-              <button type="submit" disabled={adminBusy} className="h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
-                {adminBusy ? "Creating…" : "Create Admin"}
-              </button>
-            </form>
-            {adminPreviewCode && (
-              <p className="mt-3 text-sm text-muted">Preview code for {adminEmail.trim().toLowerCase()}: <span className="font-medium text-fg">{adminPreviewCode}</span></p>
-            )}
-            {accountError && <p className="mt-3 text-sm text-down">{accountError}</p>}
-            {flash && <p className="mt-3 text-sm text-up">{flash}</p>}
-            <ul className="mt-6 divide-y divide-border">
-              {people.filter(p => p.role === "technician").map(p => (
-                <li key={p.userId} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                  <span>{p.name} · {p.email}</span>
-                  <span className="flex items-center gap-2">
-                    <span className="text-muted">{p.emailVerified ? "Verified" : "Needs verification"}</span>
-                    <span className="text-muted">{p.role}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-6 grid gap-3">
-              {(directory?.admins ?? []).map((adminRow) => (
-                <article key={adminRow.userId} className="rounded-xl border border-border bg-surface-2 p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-medium">{adminRow.name}</h3>
-                      <p className="text-xs text-muted">{adminRow.email || "No email"}</p>
-                      <p className="mt-1 text-xs text-muted">
-                        Referrer {adminRow.referrerCodes.join(", ") || "none"} · {adminRow.clients.length} linked user{adminRow.clients.length === 1 ? "" : "s"}
-                      </p>
-                    </div>
-                    <span className="text-xs tracking-wide text-muted uppercase">admin</span>
-                  </div>
-                  {adminRow.clients.length === 0 ? (
-                    <p className="mt-3 text-sm text-muted">No users have registered with this Admin’s code yet.</p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-border">
-                      {adminRow.clients.map((client) => (
-                        <li key={client.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                          <span>
-                            {client.name} · {client.code}
-                            <span className="block text-xs text-muted">Real ${client.realCash.toFixed(2)}</span>
-                          </span>
-                          <Link
-                            to="/admin/clients/$clientId"
-                            params={{ clientId: client.id }}
-                            className="inline-flex h-11 items-center rounded-xl border border-border px-3 text-sm"
-                          >
-                            Manage wallet
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </article>
-              ))}
-            </div>
-          </section>
-        )}
-        {technician && techView === "clients" && (
-          <>
-            <div className="mt-6 rounded-xl border border-border bg-surface-2 p-4">
-              <h3 className="font-medium">Adjust wallet balance</h3>
-              <p className="mt-1 text-xs text-muted">Increase or decrease demo/real balance for any client. Open a client below for the full Real wallet tools.</p>
-              <form onSubmit={async (e) => {
-                e.preventDefault();
-                const fd = new FormData(e.currentTarget);
-                try {
-                  const res = await adjustWallet({
-                    data: {
-                      clientId: String(fd.get("clientId")),
-                      wallet: String(fd.get("wallet")) as any,
-                      amount: Number(fd.get("amount")),
-                    },
-                  });
-                  setFlash(res.message || "Wallet adjusted.");
-                  // reload book
-                  const next = await getBook({ data: { clientId, wallet } });
-                  setBook(next);
-                } catch (err: any) {
-                  setFlash(err?.message || "Could not adjust wallet.");
-                }
-              }} className="mt-3 grid gap-2 sm:grid-cols-4">
-                <input name="clientId" placeholder="Client ID" className="h-11 rounded-xl border border-border bg-surface px-3" />
-                <select name="wallet" className="h-11 rounded-xl border border-border bg-surface px-3">
-                  <option value="demo">Demo</option>
-                  <option value="real">Real</option>
-                </select>
-                <input name="amount" type="number" step="0.01" placeholder="Amount (+ or -)" className="h-11 rounded-xl border border-border bg-surface px-3" />
-                <button type="submit" className="h-11 rounded-xl bg-primary text-primary-fg">Adjust</button>
-              </form>
-            </div>
-
-          <section className="rounded-2xl border border-border bg-surface p-5">
-            <h2 className="font-display text-2xl">Manage User/Client</h2>
-            <p className="mt-2 text-sm text-muted">View every client, the Admin they registered under, and open Real wallet management.</p>
-            <ul className="mt-4 divide-y divide-border">
-              {(managedClients.length ? managedClients : clients).map((c) => {
-                const managed = managedClients.find((row) => row.id === c.id);
-                return (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <span>
-                      <span className="block font-medium">{c.name} · {c.code}</span>
-                      <span className="text-xs text-muted">
-                        {managed?.adminName ? `${managed.adminName}` : "Unassigned"}
-                        {managed?.referrerCode ? ` · ${managed.referrerCode}` : ""}
-                        {managed ? ` · Real $${managed.realCash.toFixed(2)}` : ""}
-                        {` · ${c.status}`}
-                      </span>
-                    </span>
-                    <Link
-                      to="/admin/clients/$clientId"
-                      params={{ clientId: c.id }}
-                      className="inline-flex h-11 items-center rounded-xl bg-primary px-3 text-sm font-medium text-primary-fg"
-                    >
-                      Manage wallet
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-          </>
-        )}
-
         <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
           {clientChrome ? (
             <div>
@@ -873,36 +615,39 @@ export function Desk({
                 {selectedClient ? ` · ${selectedClient.code}` : ""}
               </dt>
               <dd className="text-sm font-medium tabular-nums sm:font-display sm:text-xl">
-                {book ? money(book.cash) : "—"}
+                {book ? <WalletAmount amount={book.cash} kind={wallet} /> : "—"}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted">Equity</dt>
               <dd className="text-sm font-medium tabular-nums sm:font-display sm:text-xl">
-                {equity == null ? "—" : money(equity)}
+                {equity == null ? "—" : <WalletAmount amount={equity} kind={wallet} />}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-muted">Open P&L</dt>
               <dd className={`text-sm font-medium tabular-nums sm:font-display sm:text-xl ${openPnl == null ? "text-muted" : tone(openPnl)}`}>
-                {openPnl == null ? "—" : signedMoney(openPnl)}
+                {openPnl == null ? "—" : <WalletAmount amount={openPnl} kind={wallet} signed />}
               </dd>
             </div>
           </dl>
           <div className="flex flex-wrap items-center gap-2">
             {technician && (
               <>
-                <button type="button" onClick={() => setTechView("desk")} className={`h-9 rounded-lg px-3 text-sm ${techView === "desk" ? "bg-primary text-primary-fg" : "border border-border"}`}>Trading Desk</button>
-                <button type="button" onClick={() => setTechView("admins")} className={`h-9 rounded-lg px-3 text-sm ${techView === "admins" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage Admin</button>
-                <button type="button" onClick={() => setTechView("clients")} className={`h-9 rounded-lg px-3 text-sm ${techView === "clients" ? "bg-primary text-primary-fg" : "border border-border"}`}>Manage User/Client</button>
+                <Link to="/admin/admins" className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm">
+                  Manage Admins
+                </Link>
+                <Link to="/admin/clients" className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm">
+                  Manage Customers
+                </Link>
                 <Link to="/admin" className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm">
-                  Admin desk
+                  Overview
                 </Link>
               </>
             )}
             {role && role !== "client" && (
               <span className="rounded-lg border border-border px-2 py-1 text-xs tracking-wide text-muted uppercase">
-                {role}
+                {roleLabel(role)}
               </span>
             )}
             <UserButton />
@@ -928,7 +673,7 @@ export function Desk({
                     wallet === kind ? "bg-primary text-primary-fg" : "border border-border text-muted"
                   }`}
                 >
-                  {kind === "demo" ? "Demo" : "Real"} · {book ? money(kind === "demo" ? book.demoCash : book.realCash) : "—"}
+                  {kind === "demo" ? "Demo" : "Real"} · {book ? <WalletAmount amount={kind === "demo" ? book.demoCash : book.realCash} kind={kind} /> : "—"}
                 </button>
               ))}
             </div>
@@ -1043,17 +788,17 @@ export function Desk({
         <section className="rounded-2xl border border-border bg-surface p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="font-display text-2xl">{staff ? "Clients" : "Your account"}</h2>
+              <h2 className="font-display text-2xl">{staff ? "Customers" : "Your account"}</h2>
               <p className="text-sm text-muted">
                 {staff
-                  ? "Look up a client, then restrict, cancel, or leave a care note."
-                  : "This wallet is yours. Other clients stay on the staff desk."}
+                  ? "Look up a Customer, then restrict, cancel, or leave a care note."
+                  : "This wallet is yours. Other Customers stay on the Admin desk."}
               </p>
             </div>
             {staff && (
               <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto">
                 <label className="sr-only" htmlFor="client-lookup">
-                  Look up a client
+                  Look up a Customer
                 </label>
                 <input
                   id="client-lookup"
@@ -1063,16 +808,16 @@ export function Desk({
                   className="h-11 w-full rounded-xl border border-border bg-surface-2 px-3 outline-none placeholder:text-muted focus:border-primary sm:w-56"
                 />
                 <div className="flex gap-2">
-                  {admin && (
+                  {technician && (
                     <form onSubmit={(event) => void createAccount(event)} className="flex min-w-0 flex-1 gap-2">
                       <label className="sr-only" htmlFor="client-name">
-                        New client name
+                        New Customer name
                       </label>
                       <input
                         id="client-name"
                         value={accountName}
                         onChange={(event) => setAccountName(event.target.value)}
-                        placeholder="New client name"
+                        placeholder="New Customer name"
                         className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface-2 px-3 outline-none placeholder:text-muted focus:border-primary"
                       />
                       <button
@@ -1098,7 +843,7 @@ export function Desk({
           </div>
           {accountError && <p className="mt-3 text-sm text-down">{accountError}</p>}
           {!book ? (
-            <p className="mt-3 text-sm text-muted">Loading clients…</p>
+            <p className="mt-3 text-sm text-muted">Loading Customers…</p>
           ) : (
             <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
               {visibleClients.map((client) => {
@@ -1114,7 +859,7 @@ export function Desk({
                   >
                     <span className="block font-medium">{client.name}</span>
                     <span className="text-xs text-muted tabular-nums">
-                      {client.code} · {money(client.cash)}
+                      {client.code} · <WalletAmount amount={client.cash} kind={wallet} />
                       <span className={client.status === "restricted" ? " text-down" : ""}>
                         {" "}
                         · {client.status === "restricted" ? "Restricted" : "Active"}
@@ -1296,7 +1041,7 @@ export function Desk({
             <p className="mt-1 text-sm text-muted">
               {selectedClient
                 ? `Booking for ${selectedClient.name}. Market fills at the last print. Limits rest until the price crosses.`
-                : "Choose a client. Market fills at the last print. Limits rest until the price crosses."}
+                : "Choose a Customer. Market fills at the last print. Limits rest until the price crosses."}
             </p>
             {selectedClient?.status === "restricted" && (
               <p className="mt-2 text-sm text-down">
@@ -1439,13 +1184,13 @@ export function Desk({
 
           <div className="min-w-0 rounded-2xl border border-border bg-surface p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <h2 className="font-display text-2xl">Client orders</h2>
+              <h2 className="font-display text-2xl">Customer orders</h2>
               <div className="flex gap-1">
                 {(
                   [
                     ["all", "All"],
                     ["working", "Working"],
-                    ["client", "This client"],
+                    ["client", "This Customer"],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -1464,7 +1209,7 @@ export function Desk({
             {!book ? (
               <p className="mt-3 text-sm text-muted">Loading orders…</p>
             ) : visibleOrders.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">No client orders in this view.</p>
+              <p className="mt-3 text-sm text-muted">No Customer orders in this view.</p>
             ) : (
               <ul className="mt-3 max-h-80 divide-y divide-border overflow-auto">
                 {visibleOrders.map((order) => (
@@ -1507,7 +1252,7 @@ export function Desk({
         {staff && selectedClient && (
           <section className="rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-2xl">Care notes</h2>
-            <p className="text-sm text-muted">On {selectedClient.name}. Clients do not see these.</p>
+            <p className="text-sm text-muted">On {selectedClient.name}. Customers do not see these.</p>
             <form onSubmit={(event) => void saveNote(event)} className="mt-3 flex gap-2">
               <label className="sr-only" htmlFor="note-body">
                 Note
@@ -1516,7 +1261,7 @@ export function Desk({
                 id="note-body"
                 value={noteBody}
                 onChange={(event) => setNoteBody(event.target.value)}
-                placeholder="Called the client, confirmed the cancel…"
+                placeholder="Called the Customer, confirmed the cancel…"
                 className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface-2 px-3 outline-none placeholder:text-muted focus:border-primary"
               />
               <button
@@ -1528,7 +1273,7 @@ export function Desk({
               </button>
             </form>
             {notes.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">No notes on this client yet.</p>
+              <p className="mt-3 text-sm text-muted">No notes on this Customer yet.</p>
             ) : (
               <ul className="mt-3 divide-y divide-border">
                 {notes.map((note) => (
@@ -1544,46 +1289,8 @@ export function Desk({
           </section>
         )}
 
-        {admin && (
-          <section className="rounded-2xl border border-border bg-surface p-4">
-            <h2 className="font-display text-2xl">Staff</h2>
-            <p className="text-sm text-muted">
-              Promote a signed-in person to customer care or admin. Client keeps their own wallet.
-            </p>
-            {people.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">No signed-in people yet.</p>
-            ) : (
-              <ul className="mt-3 divide-y divide-border">
-                {people.map((person) => (
-                  <li key={person.userId} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <p className="font-medium">{person.name}</p>
-                      <p className="text-xs text-muted">{person.email || "No email"}</p>
-                    </div>
-                    <label className="sr-only" htmlFor={`role-${person.userId}`}>
-                      Role for {person.name}
-                    </label>
-                    <select
-                      id={`role-${person.userId}`}
-                      value={person.role}
-                      disabled={roleBusy === person.userId}
-                      onChange={(event) => void changeRole(person.userId, event.target.value as Person["role"])}
-                      className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm"
-                    >
-                      <option value="technician">TwinkleTechnician</option>
-                      <option value="admin">Admin</option>
-                      <option value="support">Customer care</option>
-                      <option value="client">Client</option>
-                    </select>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
         <p className="text-xs text-muted">
-          Delayed public prices. Each order is stored on the server against a client account and filled against the last print — nothing is routed to an exchange, and nothing here is advice.
+          Delayed public prices. Each order is stored on the server against a Customer account and filled against the last print — nothing is routed to an exchange, and nothing here is advice.
         </p>
       </div>
     </main>
