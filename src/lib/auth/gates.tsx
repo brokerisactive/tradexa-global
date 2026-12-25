@@ -1,6 +1,7 @@
-import { useState, useSyncExternalStore, type ReactNode, type FormEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode, type FormEvent } from "react";
 import { Navigate } from "@tanstack/react-router";
-import { GROK_PROVIDERS, authClient, authEnabled, signIn, signOut } from "./client";
+import { authClient, authEnabled, signIn, signOut } from "./client";
+import { getGoogleSignInEnabled } from "./login.functions";
 import { hasGateSessionMarker } from "./gate-session-marker";
 import { resolveSignInGateState } from "./sign-in-gate";
 import { useCurrentUser, useCurrentUserState } from "./use-current-user";
@@ -40,18 +41,30 @@ export function SignInGate({
 }
 
 export function SignInButtons() {
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void getGoogleSignInEnabled()
+      .then((result) => {
+        if (live) setGoogleEnabled(Boolean(result.enabled));
+      })
+      .catch(() => {
+        if (live) setGoogleEnabled(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!googleEnabled) return null;
   return (
     <div className="flex w-full max-w-sm flex-col gap-2">
-      {GROK_PROVIDERS.map((p) => (
-        <button
-          key={p.providerId}
-          type="button"
-          onClick={() => signIn(p.providerId, { callbackURL: "/" })}
-          className="w-full cursor-pointer rounded-md border border-neutral-300 px-4 py-2 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
-        >
-          Continue with {p.label}
-        </button>
-      ))}
+      <button
+        type="button"
+        onClick={() => signIn("google", { callbackURL: "/" })}
+        className="w-full cursor-pointer rounded-md border border-neutral-300 px-4 py-2 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-900"
+      >
+        Continue with Google
+      </button>
     </div>
   );
 }

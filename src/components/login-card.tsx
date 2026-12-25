@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { GROK_PROVIDERS, authClient, signIn } from "@/lib/auth/client";
+import { authClient, signIn } from "@/lib/auth/client";
 import { peekVerifyLink } from "@/lib/auth/verify.functions";
 import { verifyRecaptcha } from "@/lib/auth/captcha.functions";
-import { checkReferrerCode, resolveLoginEmail, saveSignupReferrer } from "@/lib/auth/login.functions";
+import {
+  checkReferrerCode,
+  getGoogleSignInEnabled,
+  resolveLoginEmail,
+  saveSignupReferrer,
+  stashOauthSignup,
+} from "@/lib/auth/login.functions";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 import { AFTER_AUTH_PATH } from "@/lib/post-login";
 
@@ -59,6 +65,7 @@ export function LoginCard({
     }
   });
   const [verifyLink, setVerifyLink] = useState<string | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
 
   const captchaRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<number | null>(null);
@@ -67,6 +74,20 @@ export function LoginCard({
     setMode(initialMode);
     setStep(1);
   }, [initialMode]);
+
+  useEffect(() => {
+    let live = true;
+    void getGoogleSignInEnabled()
+      .then((result) => {
+        if (live) setGoogleEnabled(Boolean(result.enabled));
+      })
+      .catch(() => {
+        if (live) setGoogleEnabled(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!pendingEmail) return;
@@ -244,6 +265,41 @@ export function LoginCard({
     }
   }
 
+  async function continueWithGoogle() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === "up") {
+        const technicianSignup = isTechnicianIdentity({
+          email: email.trim(),
+          firstName: firstName.trim(),
+          surname: surname.trim(),
+          name: `${firstName.trim()} ${surname.trim()}`,
+        });
+        if (referrerCode.trim() && !technicianSignup) {
+          await checkReferrerCode({ data: { code: referrerCode.trim() } });
+        }
+        await stashOauthSignup({
+          data: {
+            referrerCode: referrerCode.trim(),
+            firstName: firstName.trim(),
+            surname: surname.trim(),
+            homeAddress: homeAddress.trim(),
+            city: city.trim(),
+            state: state.trim(),
+            country: country.trim(),
+            phoneCountryCode: phoneCountryCode.trim(),
+            phone: phone.trim() ? `${phoneCountryCode.trim()}${phone.trim()}` : "",
+          },
+        });
+      }
+      await signIn("google", { callbackURL: AFTER_AUTH_PATH, errorCallbackURL: "/login" });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Google sign-in failed.");
+      setBusy(false);
+    }
+  }
+
   const cardClass = `w-full max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-4 sm:p-5 ${compact ? "" : "max-w-sm"}`;
 
   if (pendingEmail || step === 3) {
@@ -287,20 +343,20 @@ export function LoginCard({
           </h1>
         </div>
       )}
-      <div className="grid gap-2">
-        {GROK_PROVIDERS.map((provider) => (
+      {googleEnabled ? (
+        <div className="grid gap-2">
           <button
-            key={provider.providerId}
             type="button"
+            disabled={busy}
             onClick={() => {
-              void signIn(provider.providerId, { callbackURL: AFTER_AUTH_PATH });
+              void continueWithGoogle();
             }}
-            className="h-11 rounded-xl border border-border text-sm hover:bg-surface-2"
+            className="h-11 rounded-xl border border-border text-sm hover:bg-surface-2 disabled:opacity-40"
           >
-            Continue with {provider.label}
+            Continue with Google
           </button>
-        ))}
-      </div>
+        </div>
+      ) : null}
 
       {mode === "up" ? (
         step === 1 ? (

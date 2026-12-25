@@ -1,5 +1,10 @@
 import { hashPassword } from "better-auth/crypto";
 import { getSql, type Sql } from "@/lib/db";
+import {
+  decodeOauthSignupDraft,
+  OAUTH_SIGNUP_COOKIE,
+  splitDisplayName,
+} from "@/lib/auth/oauth-signup";
 import type { Person, Role, Viewer } from "@/lib/orders.types";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 
@@ -12,6 +17,12 @@ type UserRow = {
   username?: string | null;
   firstName?: string | null;
   surname?: string | null;
+  homeAddress?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  phone?: string | null;
+  phoneCountryCode?: string | null;
   pending_referrer_code?: string | null;
 };
 
@@ -22,10 +33,139 @@ function clean(value: string | null | undefined, fallback: string) {
 
 async function readUser(sql: Sql, userId: string): Promise<UserRow> {
   const rows = await sql<UserRow>`
-    select id, name, email, username, "firstName", surname, pending_referrer_code
+    select id, name, email, username, "firstName", surname, "homeAddress", city, state, country,
+           phone, "phoneCountryCode", pending_referrer_code
     from "user" where id = ${userId}
   `;
   return rows[0] ?? { id: userId, name: "Account", email: "" };
+}
+
+async function clearOauthSignupCookie() {
+  try {
+    const { setCookie } = await import("@tanstack/react-start/server");
+    setCookie(OAUTH_SIGNUP_COOKIE, "", {
+      path: "/",
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      maxAge: 0,
+    });
+  } catch {
+    /* no request context */
+  }
+}
+
+/** Copy Google / signup-form fields onto a newly created user, then drop the cookie. */
+async function applyOauthSignupDraft(sql: Sql, user: UserRow): Promise<UserRow> {
+  let raw: string | undefined;
+  try {
+    const { getCookie } = await import("@tanstack/react-start/server");
+    raw = getCookie(OAUTH_SIGNUP_COOKIE);
+  } catch {
+    raw = undefined;
+  }
+  const draft = decodeOauthSignupDraft(raw);
+  const fromName = splitDisplayName(user.name);
+  const firstName = (user.firstName ?? "").trim() || draft.firstName || fromName.firstName;
+  const surname = (user.surname ?? "").trim() || draft.surname || fromName.surname;
+  const homeAddress = (user.homeAddress ?? "").trim() || draft.homeAddress || "";
+  const city = (user.city ?? "").trim() || draft.city || "";
+  const state = (user.state ?? "").trim() || draft.state || "";
+  const country = (user.country ?? "").trim() || draft.country || "";
+  const phoneCountryCode = (user.phoneCountryCode ?? "").trim() || draft.phoneCountryCode || "";
+  const phone = (user.phone ?? "").trim() || draft.phone || "";
+  const pendingReferrer =
+    (user.pending_referrer_code ?? "").trim().toUpperCase() || (draft.referrerCode ?? "").trim().toUpperCase();
+
+  const changed =
+    firstName !== (user.firstName ?? "").trim() ||
+    surname !== (user.surname ?? "").trim() ||
+    homeAddress !== (user.homeAddress ?? "").trim() ||
+    city !== (user.city ?? "").trim() ||
+    state !== (user.state ?? "").trim() ||
+    country !== (user.country ?? "").trim() ||
+    phoneCountryCode !== (user.phoneCountryCode ?? "").trim() ||
+    phone !== (user.phone ?? "").trim() ||
+    pendingReferrer !== (user.pending_referrer_code ?? "").trim().toUpperCase();
+
+  if (changed) {
+    await sql.query(
+      `
+      update "user"
+      set "firstName" = coalesce(nullif("firstName", ''), $2),
+          surname = coalesce(nullif(surname, ''), $3),
+          "homeAddress" = coalesce(nullif("homeAddress", ''), $4),
+          city = coalesce(nullif(city, ''), $5),
+          state = coalesce(nullif(state, ''), $6),
+          country = coalesce(nullif(country, ''), $7),
+          "phoneCountryCode" = coalesce(nullif("phoneCountryCode", ''), $8),
+          phone = coalesce(nullif(phone, ''), $9),
+          pending_referrer_code = coalesce(nullif(pending_referrer_code, ''), $10)
+      where id = $1
+      `,
+      [
+        user.id,
+        firstName || null,
+        surname || null,
+        homeAddress || null,
+        city || null,
+        state || null,
+        country || null,
+        phoneCountryCode || null,
+        phone || null,
+        pendingReferrer || null,
+      ],
+    );
+  }
+  if (raw) await clearOauthSignupCookie();
+  return {
+    ...user,
+    firstName: firstName || user.firstName,
+    surname: surname || user.surname,
+    homeAddress: homeAddress || user.homeAddress,
+    city: city || user.city,
+    state: state || user.state,
+    country: country || user.country,
+    phoneCountryCode: phoneCountryCode || user.phoneCountryCode,
+    phone: phone || user.phone,
+    pending_referrer_code: pendingReferrer || user.pending_referrer_code,
+  };
+}
+
+async function findStaffRole(sql: Sql, userId: string, email: string): Promise<Role | null> {
+  const byId = await sql<{ user_id: string; role: Role }>`
+    select user_id, role from staff where user_id = ${userId}
+  `;
+  if (byId[0]?.role) return byId[0].role;
+  if (!email) return null;
+  const byEmail = await sql<{ user_id: string; role: Role; name: string | null; email: string | null; referrer_code: string | null }>`
+    select user_id, role, name, email, referrer_code
+    from staff
+    where lower(coalesce(email, '')) = ${email.toLowerCase()}
+    limit 1
+  `;
+  const match = byEmail[0];
+  if (!match) return null;
+  if (match.user_id !== userId) {
+    // `referrer_code` is unique, so clear it on the old row before copying.
+    await sql.query(`update staff set referrer_code = null where user_id = $1`, [match.user_id]);
+    await sql.query(
+      `
+      insert into staff (user_id, role, name, email, referrer_code)
+      values ($1, $2, $3, $4, $5)
+      on conflict (user_id) do update
+        set role = excluded.role,
+            name = coalesce(excluded.name, staff.name),
+            email = coalesce(excluded.email, staff.email),
+            referrer_code = coalesce(staff.referrer_code, excluded.referrer_code)
+      `,
+      [userId, match.role, match.name, match.email, match.referrer_code],
+    );
+    await sql.query(`update referrer_codes set admin_user_id = $1 where admin_user_id = $2`, [userId, match.user_id]);
+    await sql.query(`update clients set referred_by = $1 where referred_by = $2`, [userId, match.user_id]);
+    await sql.query(`delete from staff where user_id = $1`, [match.user_id]);
+  }
+  return match.role;
 }
 
 async function ensureTechnician(sql: Sql, user: UserRow) {
@@ -123,7 +263,12 @@ async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
       const message = error instanceof Error ? error.message : "";
       if (codeText !== "23505" && !/unique/i.test(message)) throw error;
       const again = await sql<{ id: string }>`select id from clients where user_id = ${user.id}`;
-      if (again[0]) return again[0].id;
+      if (again[0]) {
+        await attachReferrer(sql, user, again[0].id);
+        const { ensureFinance } = await import("@/lib/finance.server");
+        await ensureFinance(again[0].id);
+        return again[0].id;
+      }
     }
   }
   throw new Error("Could not open your account.");
@@ -131,15 +276,12 @@ async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
 
 export async function resolveAccess(userId: string): Promise<Viewer> {
   const sql = await getSql();
-  const user = await readUser(sql, userId);
+  const user = await applyOauthSignupDraft(sql, await readUser(sql, userId));
   const name = clean(user.name, "Account");
   const email = clean(user.email, "");
   await ensureTechnician(sql, user);
 
-  const staff = await sql<{ role: Role }>`
-    select role from staff where user_id = ${userId}
-  `;
-  const role = staff[0]?.role;
+  const role = await findStaffRole(sql, userId, email);
   if (role === "technician" || role === "admin" || role === "support") {
     return { userId, name, email, role, clientId: null };
   }

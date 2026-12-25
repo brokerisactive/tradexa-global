@@ -80,13 +80,20 @@ export async function ensureFinance(clientId: string) {
   const sql = await getSql();
   const profile = await clientProfile(sql, clientId);
   const local = localCurrencyFor(profile.country, profile.phoneCountryCode, profile.phone);
+  const localeKnown = Boolean(
+    (profile.country ?? "").trim() || (profile.phoneCountryCode ?? "").trim() || (profile.phone ?? "").trim(),
+  );
   await sql.query(
     `
     insert into customer_wallets (client_id, local_currency)
     values ($1, $2)
-    on conflict (client_id) do nothing
+    on conflict (client_id) do update
+      set local_currency = case
+        when $3 then excluded.local_currency
+        else customer_wallets.local_currency
+      end
     `,
-    [clientId, local],
+    [clientId, local, localeKnown],
   );
   for (const currency of walletCurrencies(local)) {
     await sql.query(
