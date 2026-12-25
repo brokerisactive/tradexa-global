@@ -26,8 +26,13 @@ describe("direct Google OAuth wiring", () => {
 
     assert.match(login, /Continue with Google/);
     assert.match(login, /getGoogleSignInEnabled/);
-    assert.match(login, /stashOauthSignup/);
+    assert.match(login, /callbackURL: "\/login"/);
+    assert.equal(/stashOauthSignup/.test(login), false);
     assert.equal(/grok-google/.test(login), false);
+    assert.equal(/Admin referrer code/.test(login), false);
+    assert.equal(/Enter the Admin referrer code/.test(login), false);
+    assert.match(login, /Referrer code/);
+    assert.match(login, /Enter referrer code/);
 
     assert.match(popup, /signInSocial/);
     assert.equal(/signInWithOAuth2/.test(popup), false);

@@ -7,17 +7,30 @@ import {
   getGoogleSignInEnabled,
   resolveLoginEmail,
   saveSignupReferrer,
-  stashOauthSignup,
 } from "@/lib/auth/login.functions";
+import { finishGoogleOnboarding } from "@/lib/auth/onboarding.functions";
+import type { OnboardingStatus } from "@/lib/auth/onboarding";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 import { AFTER_AUTH_PATH } from "@/lib/post-login";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
 
+const COUNTRY_DIALS: [string, string][] = [
+  ["Nigeria", "234"], ["Kenya", "254"], ["South Africa", "27"], ["India", "91"], ["Ghana", "233"],
+  ["United States", "1"], ["United Kingdom", "44"], ["Germany", "49"], ["France", "33"], ["Canada", "1"],
+  ["Australia", "61"], ["United Arab Emirates", "971"], ["Japan", "81"], ["Brazil", "55"],
+];
+
 function generateUsername(first: string, surname: string) {
   const base = (first.slice(0, 4) + surname.slice(0, 4)).toLowerCase().replace(/[^a-z]/g, "") || "user";
   return base + Math.floor(1000 + Math.random() * 9000);
+}
+
+function localPhone(phone: string, dial: string) {
+  const digits = phone.replace(/\D+/g, "");
+  if (dial && digits.startsWith(dial) && digits.length > dial.length) return digits.slice(dial.length);
+  return digits;
 }
 
 declare global {
@@ -33,23 +46,28 @@ declare global {
 export function LoginCard({
   initialMode = "in",
   compact = false,
+  onboarding = null,
+  onOnboardingFinished,
 }: {
   initialMode?: "in" | "up";
   compact?: boolean;
+  onboarding?: OnboardingStatus | null;
+  onOnboardingFinished?: () => void;
 }) {
-  const [mode, setMode] = useState<"in" | "up">(initialMode);
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const completingGoogle = onboarding?.step === "profile";
+  const [mode, setMode] = useState<"in" | "up">(completingGoogle ? "up" : initialMode);
+  const [step, setStep] = useState<1 | 2 | 3>(onboarding?.step === "verify_email" ? 3 : 1);
 
-  const [firstName, setFirstName] = useState("");
-  const [surname, setSurname] = useState("");
-  const [homeAddress, setHomeAddress] = useState("");
-  const [city, setCity] = useState("");
-  const [state, setState] = useState("");
-  const [country, setCountry] = useState("Nigeria");
-  const [phoneCountryCode, setPhoneCountryCode] = useState("234");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [referrerCode, setReferrerCode] = useState("");
+  const [firstName, setFirstName] = useState(onboarding?.firstName ?? "");
+  const [surname, setSurname] = useState(onboarding?.surname ?? "");
+  const [homeAddress, setHomeAddress] = useState(onboarding?.homeAddress ?? "");
+  const [city, setCity] = useState(onboarding?.city ?? "");
+  const [state, setState] = useState(onboarding?.state ?? "");
+  const [country, setCountry] = useState(onboarding?.country || "Nigeria");
+  const [phoneCountryCode, setPhoneCountryCode] = useState(onboarding?.phoneCountryCode || "234");
+  const [phone, setPhone] = useState(localPhone(onboarding?.phone ?? "", onboarding?.phoneCountryCode || "234"));
+  const [email, setEmail] = useState(onboarding?.email ?? "");
+  const [referrerCode, setReferrerCode] = useState(onboarding?.referrerCode ?? "");
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -58,6 +76,7 @@ export function LoginCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingEmail, setPendingEmail] = useState<string | null>(() => {
+    if (onboarding?.step === "verify_email") return onboarding.email;
     try {
       return sessionStorage.getItem(PENDING_KEY);
     } catch {
@@ -71,9 +90,32 @@ export function LoginCard({
   const widgetId = useRef<number | null>(null);
 
   useEffect(() => {
+    if (completingGoogle) {
+      setMode("up");
+      setStep(1);
+      return;
+    }
     setMode(initialMode);
-    setStep(1);
-  }, [initialMode]);
+    setStep(onboarding?.step === "verify_email" ? 3 : 1);
+  }, [initialMode, completingGoogle, onboarding?.step]);
+
+  useEffect(() => {
+    if (!onboarding) return;
+    setFirstName(onboarding.firstName);
+    setSurname(onboarding.surname);
+    setHomeAddress(onboarding.homeAddress);
+    setCity(onboarding.city);
+    setState(onboarding.state);
+    if (onboarding.country) setCountry(onboarding.country);
+    if (onboarding.phoneCountryCode) setPhoneCountryCode(onboarding.phoneCountryCode);
+    setPhone(localPhone(onboarding.phone, onboarding.phoneCountryCode || "234"));
+    setEmail(onboarding.email);
+    setReferrerCode(onboarding.referrerCode);
+    if (onboarding.step === "verify_email") {
+      setPendingEmail(onboarding.email);
+      setStep(3);
+    }
+  }, [onboarding]);
 
   useEffect(() => {
     let live = true;
@@ -134,7 +176,7 @@ export function LoginCard({
         try { window.grecaptcha.reset(widgetId.current); } catch {}
       }
     };
-  }, [mode, step]);
+  }, [mode, step, completingGoogle]);
 
   async function getCaptchaToken(): Promise<string> {
     if (!SITE_KEY) return "dev-bypass";
@@ -158,22 +200,29 @@ export function LoginCard({
     setVerifyLink(peeked?.link ?? null);
   }
 
+  function requireSignupFields() {
+    const technicianSignup = isTechnicianIdentity({
+      email: email.trim(),
+      firstName: firstName.trim(),
+      surname: surname.trim(),
+      name: `${firstName.trim()} ${surname.trim()}`,
+    });
+    if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || (!technicianSignup && !referrerCode.trim())) {
+      throw new Error("Please fill all required fields, including the referrer code.");
+    }
+    if (completingGoogle && (!homeAddress.trim() || !city.trim() || !state.trim() || !country.trim() || !phoneCountryCode.trim())) {
+      throw new Error("Please fill all required fields, including address, city, state, country, and phone number.");
+    }
+    return technicianSignup;
+  }
+
   async function continueToPassword(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
       const token = await getCaptchaToken();
       await verifyRecaptcha({ data: { token } });
-      const technicianSignup = isTechnicianIdentity({
-        email: email.trim(),
-        firstName: firstName.trim(),
-        surname: surname.trim(),
-        name: `${firstName.trim()} ${surname.trim()}`,
-      });
-      if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || (!technicianSignup && !referrerCode.trim())) {
-        setError("Please fill all required fields, including the Admin referrer code.");
-        return;
-      }
+      const technicianSignup = requireSignupFields();
       if (!technicianSignup) await checkReferrerCode({ data: { code: referrerCode.trim() } });
       setStep(2);
     } catch (caught) {
@@ -222,6 +271,46 @@ export function LoginCard({
     }
   }
 
+  async function finishGoogleSignup(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await getCaptchaToken();
+      const technicianSignup = requireSignupFields();
+      if (!technicianSignup) await checkReferrerCode({ data: { code: referrerCode.trim() } });
+      if (!onboarding?.hasPassword && password.length < 8) {
+        throw new Error("Password must be at least 8 characters.");
+      }
+      const next = await finishGoogleOnboarding({
+        data: {
+          firstName: firstName.trim(),
+          surname: surname.trim(),
+          homeAddress: homeAddress.trim(),
+          city: city.trim(),
+          state: state.trim(),
+          country: country.trim(),
+          phoneCountryCode: phoneCountryCode.trim(),
+          phone: phone.trim(),
+          referrerCode: referrerCode.trim(),
+          password,
+          captchaToken: token,
+        },
+      });
+      if (next.step === "verify_email") {
+        await holdForVerify(next.email);
+        setStep(3);
+        return;
+      }
+      onOnboardingFinished?.();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not finish registration.");
+      if (window.grecaptcha && widgetId.current != null) window.grecaptcha.reset(widgetId.current);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function login(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -256,7 +345,7 @@ export function LoginCard({
     setBusy(true);
     setError(null);
     try {
-      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: AFTER_AUTH_PATH });
+      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: "/login" });
       await holdForVerify(pendingEmail);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not resend.");
@@ -269,31 +358,7 @@ export function LoginCard({
     setBusy(true);
     setError(null);
     try {
-      if (mode === "up") {
-        const technicianSignup = isTechnicianIdentity({
-          email: email.trim(),
-          firstName: firstName.trim(),
-          surname: surname.trim(),
-          name: `${firstName.trim()} ${surname.trim()}`,
-        });
-        if (referrerCode.trim() && !technicianSignup) {
-          await checkReferrerCode({ data: { code: referrerCode.trim() } });
-        }
-        await stashOauthSignup({
-          data: {
-            referrerCode: referrerCode.trim(),
-            firstName: firstName.trim(),
-            surname: surname.trim(),
-            homeAddress: homeAddress.trim(),
-            city: city.trim(),
-            state: state.trim(),
-            country: country.trim(),
-            phoneCountryCode: phoneCountryCode.trim(),
-            phone: phone.trim() ? `${phoneCountryCode.trim()}${phone.trim()}` : "",
-          },
-        });
-      }
-      await signIn("google", { callbackURL: AFTER_AUTH_PATH, errorCallbackURL: "/login" });
+      await signIn("google", { callbackURL: "/login", errorCallbackURL: "/login" });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Google sign-in failed.");
       setBusy(false);
@@ -333,17 +398,40 @@ export function LoginCard({
     );
   }
 
+  const countrySelect = (
+    <select
+      value={country}
+      onChange={(e) => {
+        const next = e.target.value;
+        setCountry(next);
+        const match = COUNTRY_DIALS.find((row) => row[0] === next);
+        if (match) setPhoneCountryCode(match[1]);
+      }}
+      className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+      required
+    >
+      {COUNTRY_DIALS.map((item) => (
+        <option key={item[0]} value={item[0]}>{item[0]}</option>
+      ))}
+    </select>
+  );
+
   return (
     <div className={cardClass}>
       {!compact && (
         <div className="mb-4">
           <img src="/logo.png" alt="Tradexa Global" className="h-16 w-auto max-w-full object-contain" />
           <h1 className="mt-3 font-display text-3xl leading-none">
-            {mode === "up" ? "Open an account" : "Sign in"}
+            {completingGoogle ? "Complete your registration" : mode === "up" ? "Open an account" : "Sign in"}
           </h1>
+          {completingGoogle ? (
+            <p className="mt-2 text-sm text-muted">
+              Google filled in your name and email. Add the rest of your details, set a password, and verify you are human.
+            </p>
+          ) : null}
         </div>
       )}
-      {googleEnabled ? (
+      {googleEnabled && !completingGoogle ? (
         <div className="grid gap-2">
           <button
             type="button"
@@ -358,7 +446,53 @@ export function LoginCard({
         </div>
       ) : null}
 
-      {mode === "up" ? (
+      {completingGoogle ? (
+        <form onSubmit={finishGoogleSignup} className="mt-4 grid gap-2 pb-4">
+          <label className="text-xs text-muted">First Name</label>
+          <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">Surname</label>
+          <input value={surname} onChange={(e) => setSurname(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">Home Address</label>
+          <input value={homeAddress} onChange={(e) => setHomeAddress(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">City</label>
+          <input value={city} onChange={(e) => setCity(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">State/Province</label>
+          <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">Country</label>
+          {countrySelect}
+          <label className="text-xs text-muted">Phone country code</label>
+          <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">Phone number</label>
+          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          <label className="text-xs text-muted">Email</label>
+          <input type="email" value={email} readOnly className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none" />
+          <label className="text-xs text-muted">Referrer code (required)</label>
+          <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
+          {!onboarding?.hasPassword ? (
+            <>
+              <label className="text-xs text-muted">Set password</label>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={8}
+                  className="h-11 w-full rounded-xl border border-border bg-surface-2 px-3 pr-10 outline-none focus:border-primary"
+                  required
+                />
+                <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted text-xs">
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </>
+          ) : null}
+          <div ref={captchaRef} className="mt-2" />
+          {error && <p className="text-sm text-down">{error}</p>}
+          <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
+            {busy ? "Saving…" : "Save and send verification"}
+          </button>
+        </form>
+      ) : mode === "up" ? (
         step === 1 ? (
           <form onSubmit={continueToPassword} className="mt-4 grid gap-2 pb-4">
             <label className="text-xs text-muted">First Name</label>
@@ -372,33 +506,15 @@ export function LoginCard({
             <label className="text-xs text-muted">State/Province</label>
             <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" />
             <label className="text-xs text-muted">Country</label>
-            <select
-              value={country}
-              onChange={(e) => {
-                const next = e.target.value;
-                setCountry(next);
-                const match = [
-                  ["Nigeria", "234"], ["Kenya", "254"], ["South Africa", "27"], ["India", "91"], ["Ghana", "233"],
-                  ["United States", "1"], ["United Kingdom", "44"], ["Germany", "49"], ["France", "33"], ["Canada", "1"],
-                  ["Australia", "61"], ["United Arab Emirates", "971"], ["Japan", "81"], ["Brazil", "55"],
-                ].find((row) => row[0] === next);
-                if (match) setPhoneCountryCode(match[1]);
-              }}
-              className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
-              required
-            >
-              {["Nigeria", "Kenya", "South Africa", "India", "Ghana", "United States", "United Kingdom", "Germany", "France", "Canada", "Australia", "United Arab Emirates", "Japan", "Brazil"].map((item) => (
-                <option key={item} value={item}>{item}</option>
-              ))}
-            </select>
+            {countrySelect}
             <label className="text-xs text-muted">Phone country code</label>
             <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Phone number</label>
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-            <label className="text-xs text-muted">Admin referrer code (required)</label>
-            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter the Admin referrer code" />
+            <label className="text-xs text-muted">Referrer code (required)</label>
+            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
             <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>
@@ -450,7 +566,7 @@ export function LoginCard({
         </form>
       )}
 
-      {!pendingEmail && step === 1 && (
+      {!pendingEmail && step === 1 && !completingGoogle && (
         <button
           type="button"
           onClick={() => {

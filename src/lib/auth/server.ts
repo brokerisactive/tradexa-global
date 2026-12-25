@@ -26,6 +26,7 @@ import { emailAndPasswordEnabled } from "./email-password";
 import { deliverVerification } from "./email-verify.server";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { googleClientId, googleClientSecret, isGoogleOAuthConfigured } from "./google-oauth";
+import { splitDisplayName } from "./oauth-signup";
 import { pgliteDialect } from "./pglite-dialect";
 import { PREVIEW_ALLOWED_HOSTS } from "./preview";
 
@@ -154,10 +155,36 @@ export const auth = betterAuth({
             clientId: googleId as string,
             clientSecret: googleSecret as string,
             prompt: "select_account" as const,
+            mapProfileToUser: (profile) => {
+              const split = splitDisplayName(profile.name);
+              return {
+                firstName: String(profile.given_name ?? split.firstName ?? "").trim(),
+                surname: String(profile.family_name ?? split.surname ?? "").trim(),
+                // New Google users must verify email through the same flow as
+                // password signup. Existing verified users are not overwritten
+                // on later Google sign-in (`overrideUserInfoOnSignIn` stays off).
+                emailVerified: false,
+              };
+            },
           },
         },
       }
     : {}),
+
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => ({
+          data: {
+            ...user,
+            // Password signup already starts unverified. Keep Google-created
+            // users unverified too so the verification email is required.
+            emailVerified: false,
+          },
+        }),
+      },
+    },
+  },
 
   // Extra profile fields collected during multi-step signup.
   user: {

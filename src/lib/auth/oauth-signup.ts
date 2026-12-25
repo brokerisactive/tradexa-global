@@ -1,9 +1,9 @@
 /**
  * Short-lived signup context carried across the Google OAuth round-trip.
  *
- * The login card writes this cookie before redirecting to Google. After the
- * callback, `resolveAccess` copies any stored referrer / profile fields onto
- * the new user so Customer onboarding can attach the Admin and open the wallet.
+ * Kept for any leftover Google round-trip cookie. After the callback, only
+ * Google name fields are copied onto the new user; address, phone, password,
+ * and referrer code are collected on the completion form.
  */
 
 export const OAUTH_SIGNUP_COOKIE = "tradexa.oauth_signup";

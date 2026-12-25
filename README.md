@@ -27,6 +27,8 @@ Production: `https://tradexaglobalfx.com/api/auth/callback/google`
 
 The **Continue with Google** button appears only when both Google env vars are set.
 
+A new Google user is not opened onto the dashboard yet. Google only prefills first name, surname, and email. The customer then completes address, country, phone, referrer code, password, human verification, and email verification. Existing customers who already finished registration, plus Admin and TwinkleTechnician accounts, still sign straight in.
+
 ## Stack
 
 TanStack Start, React, Better Auth, Yahoo Finance quotes, PGLite locally or Postgres via `DATABASE_URL`.

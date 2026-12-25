@@ -1,10 +1,6 @@
 import { hashPassword } from "better-auth/crypto";
 import { getSql, type Sql } from "@/lib/db";
-import {
-  decodeOauthSignupDraft,
-  OAUTH_SIGNUP_COOKIE,
-  splitDisplayName,
-} from "@/lib/auth/oauth-signup";
+import { OAUTH_SIGNUP_COOKIE, splitDisplayName } from "@/lib/auth/oauth-signup";
 import type { Person, Role, Viewer } from "@/lib/orders.types";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 
@@ -55,7 +51,7 @@ async function clearOauthSignupCookie() {
   }
 }
 
-/** Copy Google / signup-form fields onto a newly created user, then drop the cookie. */
+/** Prefill only Google name fields. Address, phone, and referrer are collected on the completion form. */
 async function applyOauthSignupDraft(sql: Sql, user: UserRow): Promise<UserRow> {
   let raw: string | undefined;
   try {
@@ -64,57 +60,23 @@ async function applyOauthSignupDraft(sql: Sql, user: UserRow): Promise<UserRow> 
   } catch {
     raw = undefined;
   }
-  const draft = decodeOauthSignupDraft(raw);
   const fromName = splitDisplayName(user.name);
-  const firstName = (user.firstName ?? "").trim() || draft.firstName || fromName.firstName;
-  const surname = (user.surname ?? "").trim() || draft.surname || fromName.surname;
-  const homeAddress = (user.homeAddress ?? "").trim() || draft.homeAddress || "";
-  const city = (user.city ?? "").trim() || draft.city || "";
-  const state = (user.state ?? "").trim() || draft.state || "";
-  const country = (user.country ?? "").trim() || draft.country || "";
-  const phoneCountryCode = (user.phoneCountryCode ?? "").trim() || draft.phoneCountryCode || "";
-  const phone = (user.phone ?? "").trim() || draft.phone || "";
-  const pendingReferrer =
-    (user.pending_referrer_code ?? "").trim().toUpperCase() || (draft.referrerCode ?? "").trim().toUpperCase();
+  const firstName = (user.firstName ?? "").trim() || fromName.firstName;
+  const surname = (user.surname ?? "").trim() || fromName.surname;
 
   const changed =
     firstName !== (user.firstName ?? "").trim() ||
-    surname !== (user.surname ?? "").trim() ||
-    homeAddress !== (user.homeAddress ?? "").trim() ||
-    city !== (user.city ?? "").trim() ||
-    state !== (user.state ?? "").trim() ||
-    country !== (user.country ?? "").trim() ||
-    phoneCountryCode !== (user.phoneCountryCode ?? "").trim() ||
-    phone !== (user.phone ?? "").trim() ||
-    pendingReferrer !== (user.pending_referrer_code ?? "").trim().toUpperCase();
+    surname !== (user.surname ?? "").trim();
 
   if (changed) {
     await sql.query(
       `
       update "user"
       set "firstName" = coalesce(nullif("firstName", ''), $2),
-          surname = coalesce(nullif(surname, ''), $3),
-          "homeAddress" = coalesce(nullif("homeAddress", ''), $4),
-          city = coalesce(nullif(city, ''), $5),
-          state = coalesce(nullif(state, ''), $6),
-          country = coalesce(nullif(country, ''), $7),
-          "phoneCountryCode" = coalesce(nullif("phoneCountryCode", ''), $8),
-          phone = coalesce(nullif(phone, ''), $9),
-          pending_referrer_code = coalesce(nullif(pending_referrer_code, ''), $10)
+          surname = coalesce(nullif(surname, ''), $3)
       where id = $1
       `,
-      [
-        user.id,
-        firstName || null,
-        surname || null,
-        homeAddress || null,
-        city || null,
-        state || null,
-        country || null,
-        phoneCountryCode || null,
-        phone || null,
-        pendingReferrer || null,
-      ],
+      [user.id, firstName || null, surname || null],
     );
   }
   if (raw) await clearOauthSignupCookie();
@@ -122,13 +84,6 @@ async function applyOauthSignupDraft(sql: Sql, user: UserRow): Promise<UserRow> 
     ...user,
     firstName: firstName || user.firstName,
     surname: surname || user.surname,
-    homeAddress: homeAddress || user.homeAddress,
-    city: city || user.city,
-    state: state || user.state,
-    country: country || user.country,
-    phoneCountryCode: phoneCountryCode || user.phoneCountryCode,
-    phone: phone || user.phone,
-    pending_referrer_code: pendingReferrer || user.pending_referrer_code,
   };
 }
 
@@ -285,6 +240,9 @@ export async function resolveAccess(userId: string): Promise<Viewer> {
   if (role === "technician" || role === "admin" || role === "support") {
     return { userId, name, email, role, clientId: null };
   }
+
+  const { assertCustomerOnboardingComplete } = await import("@/lib/auth/onboarding.server");
+  await assertCustomerOnboardingComplete(userId);
 
   const clientId = await ensureClient(sql, user);
   return { userId, name, email, role: "client", clientId };

@@ -16,7 +16,7 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/auth/google-oauth.test.ts src/lib/admin-verify-code.test.ts src/lib/admin-wallet.test.ts src/lib/admin-access.test.ts src/lib/preview-path-prefix.test.ts src/lib/technician-identity.test.ts src/lib/dashboard-math.test.ts src/lib/finance-logic.test.ts src/lib/finance-engine.test.ts src/lib/role-labels.test.ts src/lib/customer-filter.test.ts src/lib/wallet-amount.test.ts src/lib/referrer-ownership.test.ts src/lib/google-oauth-wiring.test.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/auth/google-oauth.test.ts src/lib/auth/onboarding.test.ts src/lib/admin-verify-code.test.ts src/lib/admin-wallet.test.ts src/lib/admin-access.test.ts src/lib/preview-path-prefix.test.ts src/lib/technician-identity.test.ts src/lib/dashboard-math.test.ts src/lib/finance-logic.test.ts src/lib/finance-engine.test.ts src/lib/role-labels.test.ts src/lib/customer-filter.test.ts src/lib/wallet-amount.test.ts src/lib/referrer-ownership.test.ts src/lib/google-oauth-wiring.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

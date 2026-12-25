@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getSql } from "@/lib/db";
 import { isGoogleOAuthConfigured } from "@/lib/auth/google-oauth";
+import { assertReferrerCode } from "@/lib/auth/referrer.server";
 import {
   encodeOauthSignupDraft,
   OAUTH_SIGNUP_COOKIE,
@@ -37,31 +38,6 @@ export const resolveLoginEmail = createServerFn({ method: "POST" })
     return { email: rows[0]?.email ?? identifier };
   });
 
-async function assertReferrerCode(code: string) {
-  if (code.length < 4) throw new Error("Enter a valid referrer code.");
-  const sql = await getSql();
-  const catalog = await sql<{ n: number | string }>`
-    select (
-      (select count(*) from referrer_codes) +
-      (select count(*) from staff where referrer_code is not null)
-    ) as n
-  `;
-  if (Number(catalog[0]?.n ?? 0) === 0) return { ok: true as const, code };
-  const rows = await sql<{ code: string }>`
-    select rc.code
-    from referrer_codes rc
-    join staff s on s.user_id = rc.admin_user_id
-    where rc.code = ${code} and s.role = 'admin'
-    union
-    select s.referrer_code as code
-    from staff s
-    where s.referrer_code = ${code} and s.role = 'admin'
-    limit 1
-  `;
-  if (!rows[0]) throw new Error("Enter a valid Admin referrer code.");
-  return { ok: true as const, code };
-}
-
 export const checkReferrerCode = createServerFn({ method: "POST" })
   .validator((data: { code: string }) => ({
     code: String(data?.code ?? "").trim().toUpperCase(),
@@ -74,7 +50,7 @@ export const getGoogleSignInEnabled = createServerFn({ method: "GET" }).handler(
 });
 
 /**
- * Persist signup fields (especially the Admin referrer code) across the Google
+ * Persist signup fields (especially the referrer code) across the Google
  * OAuth redirect. The cookie is short-lived and HttpOnly.
  */
 export const stashOauthSignup = createServerFn({ method: "POST" })
