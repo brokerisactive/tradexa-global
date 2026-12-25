@@ -17,16 +17,24 @@ function DeskRoute() {
   const { user, isPending } = useCurrentUserState();
   const wallet = Route.useSearch().wallet ?? "demo";
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (isPending || !user) return;
+    if (isPending || !user) {
+      setReady(!isPending);
+      return;
+    }
     let live = true;
+    setReady(false);
     void getViewer()
       .then((next) => {
         if (live) setViewer(next);
       })
       .catch(() => {
         if (live) setViewer(null);
+      })
+      .finally(() => {
+        if (live) setReady(true);
       });
     return () => {
       live = false;
@@ -41,13 +49,14 @@ function DeskRoute() {
     );
   }
   if (!user) return <Navigate to="/login" />;
-  if (!viewer) {
+  if (!ready) {
     return (
       <main className="grid min-h-screen place-items-center bg-bg px-4 text-fg">
         <p className="text-sm text-muted">Opening the desk…</p>
       </main>
     );
   }
+  if (!viewer) return <Navigate to="/login" />;
   if (viewer.role === "client") {
     return (
       <CustomerShell name={viewer.name}>

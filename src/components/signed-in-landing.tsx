@@ -4,7 +4,7 @@ import { getViewer } from "@/lib/orders.functions";
 import { landingPath } from "@/lib/post-login";
 
 export function SignedInLanding() {
-  const [to, setTo] = useState<"/dashboard" | "/desk" | null>(null);
+  const [to, setTo] = useState<"/dashboard" | "/desk" | "/login" | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -13,7 +13,7 @@ export function SignedInLanding() {
         if (live) setTo(landingPath(viewer.role));
       })
       .catch(() => {
-        if (live) setTo("/desk");
+        if (live) setTo("/login");
       });
     return () => {
       live = false;
