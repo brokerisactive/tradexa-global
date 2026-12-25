@@ -13,6 +13,7 @@ import {
   findRecipient,
   listLedger,
   listMt5Accounts,
+  listPaymentAccounts,
   listPendingDeposits,
   listPendingWithdrawals,
   listTicketMessages,
@@ -21,6 +22,7 @@ import {
   listVerificationQueue,
   listWallet,
   loadClientGate,
+  loadManagedCustomerFinance,
   paymentDetailsFor,
   previewConversion,
   rejectDeposit,
@@ -384,16 +386,36 @@ export const postWalletAdjustment = createServerFn({ method: "POST" })
 
 export const saveAdminPaymentAccount = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { currency: string; label: string; details: string; asDefault?: boolean }) => ({
+  .validator((data: { currency: string; label: string; details: string; asDefault?: boolean; adminUserId?: string | null }) => ({
     currency: String(data.currency ?? "USD").toUpperCase(),
     label: String(data.label ?? "").trim(),
     details: String(data.details ?? "").trim(),
     asDefault: Boolean(data.asDefault),
+    adminUserId: data.adminUserId ? String(data.adminUserId) : null,
   }))
   .handler(async ({ context, data }) => {
     if (data.label.length < 2 || data.details.length < 4) throw new Error("Enter the payment account label and details.");
     const viewer = await resolveAccess(context.userId);
     return savePaymentAccount(viewer, data);
+  });
+
+export const getAdminPaymentAccounts = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((data: { adminUserId?: string | null } | undefined) => ({
+    adminUserId: data?.adminUserId ? String(data.adminUserId) : null,
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return listPaymentAccounts(viewer, data.adminUserId);
+  });
+
+export const getManagedCustomerFinance = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string }) => ({ clientId: String(data?.clientId ?? "").trim() }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    if (!data.clientId) throw new Error("Unknown Customer.");
+    return loadManagedCustomerFinance(viewer, data.clientId);
   });
 
 export const getDepositPaymentHint = createServerFn({ method: "POST" })

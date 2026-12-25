@@ -1,11 +1,18 @@
 import { getSql, type Sql } from "@/lib/db";
 import { assertAdminAccount, assertDeskManager } from "@/lib/admin-access";
 import { applyWalletAction, type WalletAction } from "@/lib/admin-wallet";
+import { asAccountStatus, asVerification, type AccountStatus, type VerificationStatus } from "@/lib/account-permissions";
 import type { ClientStatus, ReferrerCode, Role, Signal, Viewer, WalletKind } from "@/lib/orders.types";
 
 export { assertAdminAccount, assertDeskManager };
 
 const STARTING_CASH = 100_000;
+
+export type CustomerWalletBalance = {
+  currency: string;
+  available: number;
+  locked: number;
+};
 
 export type ReferredClient = {
   id: string;
@@ -14,19 +21,33 @@ export type ReferredClient = {
   email: string | null;
   username: string | null;
   status: ClientStatus;
+  verificationStatus: VerificationStatus;
+  accountStatus: AccountStatus;
   referrerCode: string | null;
   adminUserId: string | null;
   adminName: string | null;
   demoCash: number;
   realCash: number;
+  walletBalances: CustomerWalletBalance[];
   createdAt: string;
+};
+
+export type AdminPaymentAccount = {
+  id: string;
+  currency: string;
+  label: string;
+  details: string;
 };
 
 export type AdminDirectoryEntry = {
   userId: string;
   name: string;
   email: string;
+  emailVerified: boolean;
+  role: "admin";
   referrerCodes: string[];
+  paymentAccounts: AdminPaymentAccount[];
+  customerCount: number;
   clients: ReferredClient[];
 };
 
@@ -73,6 +94,8 @@ type ClientJoinRow = {
   email: string | null;
   username: string | null;
   status: ClientStatus;
+  verification_status: string | null;
+  account_status: string | null;
   referrer_code: string | null;
   admin_user_id: string | null;
   admin_name: string | null;
@@ -92,7 +115,7 @@ function stamp(value: Date | string): string {
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : String(value);
 }
 
-function mapClient(row: ClientJoinRow): ReferredClient {
+function mapClient(row: ClientJoinRow, walletBalances: CustomerWalletBalance[] = []): ReferredClient {
   return {
     id: row.id,
     code: row.code,
@@ -100,17 +123,21 @@ function mapClient(row: ClientJoinRow): ReferredClient {
     email: row.email,
     username: row.username,
     status: row.status,
+    verificationStatus: asVerification(row.verification_status),
+    accountStatus: asAccountStatus(row.account_status === "active" && row.status === "restricted" ? "restricted" : row.account_status),
     referrerCode: row.referrer_code,
     adminUserId: row.admin_user_id,
     adminName: row.admin_name,
     demoCash: num(row.demo_cash),
     realCash: num(row.real_cash),
+    walletBalances,
     createdAt: stamp(row.created_at),
   };
 }
 
 const CLIENT_SELECT = `
   c.id, c.code, c.name, coalesce(c.email, u.email) as email, u.username, c.status,
+  c.verification_status, c.account_status,
   rc.code as referrer_code,
   coalesce(c.referred_by, rc.admin_user_id) as admin_user_id,
   s.name as admin_name,
@@ -209,7 +236,7 @@ export async function assertAdminOwnsClient(viewer: Viewer, clientId: string) {
   assertAdminAccount(viewer);
   const sql = await getSql();
   const owned = await clientBelongsToAdmin(sql, viewer.userId, clientId);
-  if (!owned) throw new Error("You can only manage users who used your referrer code.");
+  if (!owned) throw new Error("You can only manage Customers who used your Admin referrer code.");
 }
 
 export async function assertCanManageClient(viewer: Viewer, clientId: string) {
@@ -217,10 +244,26 @@ export async function assertCanManageClient(viewer: Viewer, clientId: string) {
   if (viewer.role === "technician") {
     const sql = await getSql();
     const rows = await sql<{ id: string }>`select id from clients where id = ${clientId}`;
-    if (!rows[0]) throw new Error("Unknown client.");
+    if (!rows[0]) throw new Error("Unknown Customer.");
     return;
   }
   await assertAdminOwnsClient(viewer, clientId);
+}
+
+export async function listVisibleClientIds(viewer: Viewer): Promise<string[] | null> {
+  if (viewer.role === "technician") return null;
+  if (viewer.role === "client") return viewer.clientId ? [viewer.clientId] : [];
+  if (viewer.role !== "admin" && viewer.role !== "support") return [];
+  const sql = await getSql();
+  const rows = await sql.query<{ id: string }>(
+    `
+    select c.id
+    from clients c
+    where ${REFERRED_SQL}
+    `,
+    [viewer.userId],
+  );
+  return rows.map((row) => row.id);
 }
 
 export async function listReferredClients(adminUserId: string): Promise<ReferredClient[]> {
@@ -235,7 +278,7 @@ export async function listReferredClients(adminUserId: string): Promise<Referred
     `,
     [adminUserId],
   );
-  return rows.map(mapClient);
+  return attachWalletBalances(rows);
 }
 
 export async function listAllClients(): Promise<ReferredClient[]> {
@@ -248,7 +291,29 @@ export async function listAllClients(): Promise<ReferredClient[]> {
     order by c.created_at desc, c.name
     `,
   );
-  return rows.map(mapClient);
+  return attachWalletBalances(rows);
+}
+
+async function attachWalletBalances(rows: ClientJoinRow[]): Promise<ReferredClient[]> {
+  if (rows.length === 0) return [];
+  const sql = await getSql();
+  const balances = await sql<{
+    client_id: string;
+    currency: string;
+    available: number | string;
+    locked: number | string;
+  }>`
+    select client_id, currency, available, locked
+    from wallet_balances
+    order by currency
+  `;
+  const byClient = new Map<string, CustomerWalletBalance[]>();
+  for (const row of balances) {
+    const list = byClient.get(row.client_id) ?? [];
+    list.push({ currency: row.currency, available: num(row.available), locked: num(row.locked) });
+    byClient.set(row.client_id, list);
+  }
+  return rows.map((row) => mapClient(row, byClient.get(row.id) ?? []));
 }
 
 export async function listManagedClients(viewer: Viewer): Promise<ReferredClient[]> {
@@ -270,8 +335,9 @@ export async function getReferredClient(adminUserId: string, clientId: string): 
     `,
     [adminUserId, clientId],
   );
-  if (!rows[0]) throw new Error("You can only manage users who used your referrer code.");
-  return mapClient(rows[0]);
+  if (!rows[0]) throw new Error("You can only manage Customers who used your Admin referrer code.");
+  const [client] = await attachWalletBalances(rows);
+  return client;
 }
 
 export async function getManagedClient(viewer: Viewer, clientId: string): Promise<ReferredClient> {
@@ -422,7 +488,7 @@ export async function getAdminOverview(viewer: Viewer): Promise<AdminOverview> {
   const sql = await getSql();
   const clients = await listManagedClients(viewer);
   const referrerCodes =
-    viewer.role === "technician" ? await loadAllReferrerCodes(sql) : await loadReferrerCodes(sql, viewer.userId);
+    viewer.role === "technician" ? [] : await loadReferrerCodes(sql, viewer.userId);
   const signals = await sql<{ n: number | string }>`select count(*) as n from signals where status = 'open'`;
   return {
     name: viewer.name,
@@ -449,21 +515,38 @@ export async function getAdminProfile(viewer: Viewer): Promise<AdminProfile> {
     email: rows[0]?.email?.trim() || viewer.email,
     username: rows[0]?.username ?? null,
     phone: rows[0]?.phone ?? null,
-    referrerCodes:
-      viewer.role === "technician" ? await loadAllReferrerCodes(sql) : await loadReferrerCodes(sql, viewer.userId),
+    referrerCodes: viewer.role === "technician" ? [] : await loadReferrerCodes(sql, viewer.userId),
   };
 }
 
 export async function getTechnicianDirectory(viewer: Viewer): Promise<TechnicianDirectory> {
   if (viewer.role !== "technician") throw new Error("Technician only.");
   const sql = await getSql();
-  const admins = await sql<{ user_id: string; name: string | null; email: string | null; referrer_code: string | null }>`
-    select user_id, name, email, referrer_code
-    from staff
-    where role = 'admin'
-    order by name, email
+  const admins = await sql<{
+    user_id: string;
+    name: string | null;
+    email: string | null;
+    referrer_code: string | null;
+    email_verified: boolean | null;
+  }>`
+    select s.user_id, s.name, s.email, s.referrer_code, u."emailVerified" as email_verified
+    from staff s
+    left join "user" u on u.id = s.user_id
+    where s.role = 'admin'
+    order by s.name, s.email
   `;
   const codes = await loadAllReferrerCodes(sql);
+  const payments = await sql<{
+    id: string;
+    admin_user_id: string | null;
+    currency: string;
+    label: string;
+    details: string;
+  }>`
+    select id, admin_user_id, currency, label, details
+    from payment_accounts
+    order by created_at desc
+  `;
   const clients = await listAllClients();
   const entries: AdminDirectoryEntry[] = admins.map((admin) => {
     const referrerCodes = [
@@ -474,12 +557,19 @@ export async function getTechnicianDirectory(viewer: Viewer): Promise<Technician
         ].filter((code): code is string => Boolean(code)),
       ),
     ];
+    const linked = clients.filter((client) => client.adminUserId === admin.user_id);
     return {
       userId: admin.user_id,
       name: admin.name?.trim() || "Admin",
       email: admin.email?.trim() || "",
+      emailVerified: Boolean(admin.email_verified),
+      role: "admin" as const,
       referrerCodes,
-      clients: clients.filter((client) => client.adminUserId === admin.user_id),
+      paymentAccounts: payments
+        .filter((row) => row.admin_user_id === admin.user_id)
+        .map((row) => ({ id: row.id, currency: row.currency, label: row.label, details: row.details })),
+      customerCount: linked.length,
+      clients: linked,
     };
   });
   const assigned = new Set(entries.flatMap((entry) => entry.clients.map((client) => client.id)));
@@ -502,7 +592,7 @@ export async function manageClientWallet(input: {
 
   const sql = await getSql();
   const exists = await sql<{ id: string }>`select id from clients where id = ${clientId}`;
-  if (!exists[0]) throw new Error("Unknown client.");
+  if (!exists[0]) throw new Error("Unknown Customer.");
   await ensureWallets(sql, clientId);
 
   const currentRows = await sql<{ cash: number | string }>`
@@ -563,8 +653,16 @@ async function readAnyClient(sql: Sql, clientId: string): Promise<ReferredClient
     `,
     [clientId],
   );
-  if (!rows[0]) throw new Error("Unknown client.");
-  return mapClient(rows[0]);
+  if (!rows[0]) throw new Error("Unknown Customer.");
+  const [client] = await attachWalletBalances(rows);
+  return client;
+}
+
+export async function getAdminDirectoryEntry(viewer: Viewer, adminUserId: string): Promise<AdminDirectoryEntry> {
+  const directory = await getTechnicianDirectory(viewer);
+  const entry = directory.admins.find((admin) => admin.userId === adminUserId);
+  if (!entry) throw new Error("Unknown Admin.");
+  return entry;
 }
 
 export async function applySignedWalletDelta(input: {

@@ -150,7 +150,7 @@ export function LoginCard({
         name: `${firstName.trim()} ${surname.trim()}`,
       });
       if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || (!technicianSignup && !referrerCode.trim())) {
-        setError("Please fill all required fields, including the Referrer Code.");
+        setError("Please fill all required fields, including the Admin referrer code.");
         return;
       }
       if (!technicianSignup) await checkReferrerCode({ data: { code: referrerCode.trim() } });
@@ -341,7 +341,7 @@ export function LoginCard({
             <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-            <label className="text-xs text-muted">Referrer Code (required)</label>
+            <label className="text-xs text-muted">Admin referrer code (required)</label>
             <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter the Admin referrer code" />
             <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}

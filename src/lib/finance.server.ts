@@ -4,7 +4,6 @@ import {
   asVerification,
   assertFinancialAction,
   type AccountStatus,
-  type VerificationStatus,
 } from "@/lib/account-permissions";
 import { localCurrencyFor, walletCurrencies } from "@/lib/currency";
 import { convertAmount, makeLedgerRef } from "@/lib/ledger-ref";
@@ -891,16 +890,122 @@ export async function adjustWalletBalance(input: {
   return { ref };
 }
 
-export async function savePaymentAccount(actor: Viewer, input: { currency: string; label: string; details: string; asDefault?: boolean }) {
-  if (actor.role !== "admin" && actor.role !== "technician") throw new Error("Staff only.");
+export async function savePaymentAccount(
+  actor: Viewer,
+  input: { currency: string; label: string; details: string; asDefault?: boolean; adminUserId?: string | null },
+) {
+  if (actor.role !== "admin" && actor.role !== "technician") throw new Error("Admin or TwinkleTechnician only.");
   const sql = await getSql();
-  const adminId = actor.role === "technician" && input.asDefault ? null : actor.userId;
+  let adminId: string | null = actor.userId;
+  if (actor.role === "technician") {
+    if (input.asDefault) adminId = null;
+    else if (input.adminUserId) {
+      const admin = await sql<{ user_id: string }>`select user_id from staff where user_id = ${input.adminUserId} and role = 'admin'`;
+      if (!admin[0]) throw new Error("Unknown Admin.");
+      adminId = input.adminUserId;
+    }
+  }
   if (actor.role === "admin" && input.asDefault) throw new Error("Only TwinkleTechnician can set the default payment account.");
+  if (actor.role === "admin" && input.adminUserId && input.adminUserId !== actor.userId) {
+    throw new Error("Admins can only save their own payment account.");
+  }
   await sql.query(
     `insert into payment_accounts (id, admin_user_id, currency, label, details) values ($1,$2,$3,$4,$5)`,
     [crypto.randomUUID(), adminId, input.currency.toUpperCase(), input.label, input.details],
   );
   return { ok: true };
+}
+
+export async function listPaymentAccounts(actor: Viewer, adminUserId?: string | null) {
+  if (actor.role !== "admin" && actor.role !== "technician") throw new Error("Admin or TwinkleTechnician only.");
+  const sql = await getSql();
+  if (actor.role === "admin") {
+    return sql<{ id: string; admin_user_id: string | null; currency: string; label: string; details: string }>`
+      select id, admin_user_id, currency, label, details from payment_accounts
+      where admin_user_id = ${actor.userId}
+      order by created_at desc
+    `;
+  }
+  if (adminUserId) {
+    return sql<{ id: string; admin_user_id: string | null; currency: string; label: string; details: string }>`
+      select id, admin_user_id, currency, label, details from payment_accounts
+      where admin_user_id = ${adminUserId}
+      order by created_at desc
+    `;
+  }
+  return sql<{ id: string; admin_user_id: string | null; currency: string; label: string; details: string }>`
+    select id, admin_user_id, currency, label, details from payment_accounts
+    order by created_at desc
+  `;
+}
+
+export async function loadManagedCustomerFinance(viewer: Viewer, clientId: string) {
+  const { assertCanManageClient, getManagedClient } = await import("@/lib/admin-clients.server");
+  await assertCanManageClient(viewer, clientId);
+  await ensureFinance(clientId);
+  const sql = await getSql();
+  const depositRows = await sql.query<{
+    id: string;
+    ref: string;
+    currency: string;
+    amount: number | string;
+    status: string;
+    proof_name: string | null;
+  }>(
+    `select id, ref, currency, amount, status, proof_name from deposit_requests where client_id = $1 order by created_at desc limit 40`,
+    [clientId],
+  );
+  const withdrawalRows = await sql.query<{
+    id: string;
+    ref: string;
+    currency: string;
+    amount: number | string;
+    status: string;
+    destination: string | null;
+  }>(
+    `select id, ref, currency, amount, status, destination from withdrawal_requests where client_id = $1 order by created_at desc limit 40`,
+    [clientId],
+  );
+  const deposits = depositRows.map((row) => ({
+    id: row.id,
+    ref: row.ref,
+    currency: row.currency,
+    amount: num(row.amount),
+    status: row.status,
+    proof_name: row.proof_name,
+  }));
+  const withdrawals = withdrawalRows.map((row) => ({
+    id: row.id,
+    ref: row.ref,
+    currency: row.currency,
+    amount: num(row.amount),
+    status: row.status,
+    destination: row.destination,
+  }));
+  const tickets = await sql<{ id: string; subject: string; status: string; created_at: Date | string; client_id: string }>`
+    select id, subject, status, created_at, client_id from support_tickets
+    where client_id = ${clientId} order by created_at desc
+  `;
+  return {
+    client: await getManagedClient(viewer, clientId),
+    gate: await loadClientGate(clientId),
+    wallet: await listWallet(clientId),
+    ledger: await listLedger(clientId),
+    deposits,
+    withdrawals,
+    tickets: tickets.map((ticket) => ({
+      id: ticket.id,
+      subject: ticket.subject,
+      status: ticket.status,
+      client_id: ticket.client_id,
+    })),
+    history: (await verificationHistory(clientId)).map((row) => ({
+      decision: row.decision,
+      note: row.note,
+      actor_name: row.actor_name,
+      created_at: stamp(row.created_at),
+    })),
+  };
 }
 
 export async function createTicket(clientId: string, viewer: Viewer, subject: string, body: string) {
@@ -1038,7 +1143,7 @@ async function assertStaffScope(actor: Viewer, clientId: string) {
     `,
     [clientId, actor.userId],
   );
-  if (!rows[0]) throw new Error("You can only manage users who used your referrer code.");
+  if (!rows[0]) throw new Error("You can only manage Customers who used your Admin referrer code.");
 }
 
 export async function listTradingHistory(clientId: string) {

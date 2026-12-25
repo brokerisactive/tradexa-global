@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { createTradingAccount, getWalletHome } from "@/lib/finance.functions";
-import { formatMoney } from "@/lib/currency";
+import { WalletAmount } from "@/components/wallet-amount";
+import { walletBookKind } from "@/lib/wallet-amount";
 
 export function CustomerAccounts() {
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getWalletHome>>["accounts"]>([]);
@@ -40,8 +41,12 @@ export function CustomerAccounts() {
         {accounts.map((account) => (
           <article key={account.id} className="rounded-2xl border border-white/10 bg-[#161616] p-4">
             <p className="text-xs tracking-[0.16em] text-white/50 uppercase">{account.kind} · {account.login}</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums">{formatMoney(account.balance, account.currency)}</p>
-            <p className="mt-1 text-xs text-white/50">Equity {formatMoney(account.equity, account.currency)} · 1:{account.leverage}</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">
+              <WalletAmount amount={account.balance} kind={walletBookKind(account.kind)} currency={account.currency} />
+            </p>
+            <p className="mt-1 text-xs text-white/50">
+              Equity <WalletAmount amount={account.equity} kind={walletBookKind(account.kind)} currency={account.currency} /> · 1:{account.leverage}
+            </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link to="/dashboard/wallet" className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black">Fund from wallet</Link>
               <Link to="/desk" search={{ wallet: account.kind === "demo" ? "demo" : "real" }} className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm">

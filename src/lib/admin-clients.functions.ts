@@ -7,6 +7,7 @@ import {
   getAdminOverview,
   getAdminProfile,
   getManagedClient,
+  getAdminDirectoryEntry,
   getTechnicianDirectory,
   listClientLedger,
   listDeskSignals,
@@ -22,7 +23,7 @@ const SYMBOL = /^[A-Z0-9.^][A-Z0-9.\-=^]{0,15}$/;
 
 function cleanClientId(value: unknown): string {
   const id = String(value ?? "").trim();
-  if (!CLIENT_ID.test(id)) throw new Error("Unknown client");
+  if (!CLIENT_ID.test(id)) throw new Error("Unknown Customer");
   return id;
 }
 
@@ -174,4 +175,13 @@ export const getAdminDirectory = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
     return getTechnicianDirectory(viewer);
+  });
+
+export const getAdminDirectoryDetail = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((data: { adminUserId: string }) => ({ adminUserId: String(data?.adminUserId ?? "").trim() }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    if (!data.adminUserId) throw new Error("Unknown Admin.");
+    return getAdminDirectoryEntry(viewer, data.adminUserId);
   });

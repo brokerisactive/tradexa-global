@@ -7,6 +7,7 @@ import {
   Menu,
   Radio,
   Settings,
+  Shield,
   Users,
   X,
 } from "lucide-react";
@@ -14,16 +15,35 @@ import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { roleLabel } from "@/lib/role-labels";
 
-export const ADMIN_NAV = [
-  { to: "/admin", label: "Overview", icon: LayoutDashboard, match: "exact" as const },
-  { to: "/admin/clients", label: "My Client Account", icon: Users, match: "prefix" as const },
-  { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" as const },
-  { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" as const },
-  { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" as const },
-  { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" as const },
-  { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" as const },
-] as const;
+type NavItemDef = {
+  to: "/admin" | "/admin/admins" | "/admin/clients" | "/admin/signals" | "/admin/activity" | "/admin/finance" | "/desk" | "/admin/settings";
+  label: string;
+  icon: typeof LayoutDashboard;
+  match: "exact" | "prefix";
+};
+
+const ADMIN_NAV: NavItemDef[] = [
+  { to: "/admin", label: "Overview", icon: LayoutDashboard, match: "exact" },
+  { to: "/admin/clients", label: "My Customers", icon: Users, match: "prefix" },
+  { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" },
+  { to: "/admin/activity", label: "Customer Activity", icon: Activity, match: "prefix" },
+  { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" },
+  { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" },
+  { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" },
+];
+
+const TECHNICIAN_NAV: NavItemDef[] = [
+  { to: "/admin", label: "Overview", icon: LayoutDashboard, match: "exact" },
+  { to: "/admin/admins", label: "Manage Admins", icon: Shield, match: "prefix" },
+  { to: "/admin/clients", label: "Manage Customers", icon: Users, match: "prefix" },
+  { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" },
+  { to: "/admin/activity", label: "Customer Activity", icon: Activity, match: "prefix" },
+  { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" },
+  { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" },
+  { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" },
+];
 
 function navActive(pathname: string, to: string, match: "exact" | "prefix") {
   if (match === "exact") return pathname === to;
@@ -41,9 +61,7 @@ export function AdminShell({
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [open, setOpen] = useState(false);
-  const nav = ADMIN_NAV.map((item) =>
-    item.to === "/admin/clients" && role === "technician" ? { ...item, label: "Client Accounts" } : item,
-  );
+  const nav = role === "technician" ? TECHNICIAN_NAV : ADMIN_NAV;
 
   useEffect(() => {
     setOpen(false);
@@ -53,7 +71,7 @@ export function AdminShell({
     <div className="min-h-screen bg-bg text-fg lg:flex">
       <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-surface lg:flex">
         <SidebarBrand role={role} />
-        <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Admin">
+        <nav className="flex flex-1 flex-col gap-1 p-3" aria-label={roleLabel(role)}>
           {nav.map((item) => (
             <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
           ))}
@@ -63,7 +81,6 @@ export function AdminShell({
             <UserButton />
           </div>
         )}
-        <p className="px-4 pb-4 text-xs text-muted">Add more desk tools here as the book grows.</p>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -95,7 +112,7 @@ export function AdminShell({
                   <X className="size-4" />
                 </button>
               </div>
-              <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Admin">
+              <nav className="flex flex-1 flex-col gap-1 p-3" aria-label={roleLabel(role)}>
                 {nav.map((item) => (
                   <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
                 ))}
@@ -114,7 +131,7 @@ function SidebarBrand({ compact = false, role = "admin" }: { compact?: boolean; 
   return (
     <Link to="/admin" className={`flex items-center gap-3 ${compact ? "" : "border-b border-border px-4 py-4"}`}>
       <img src="/logo.png" alt="" className="h-9 w-auto max-w-[120px] object-contain" />
-      <span className="text-xs tracking-widest text-primary uppercase">{role === "technician" ? "Technician" : "Admin"}</span>
+      <span className="text-xs tracking-widest text-primary uppercase">{roleLabel(role)}</span>
     </Link>
   );
 }
@@ -123,7 +140,7 @@ function NavItem({
   item,
   active,
 }: {
-  item: { to: (typeof ADMIN_NAV)[number]["to"]; label: string; icon: (typeof ADMIN_NAV)[number]["icon"] };
+  item: NavItemDef;
   active: boolean;
 }) {
   const Icon = item.icon;

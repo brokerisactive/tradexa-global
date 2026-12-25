@@ -29,6 +29,8 @@ import { Route as DashboardSupportRouteImport } from './routes/dashboard/support
 import { Route as DashboardTransactionsRouteImport } from './routes/dashboard/transactions'
 import { Route as DashboardWalletRouteImport } from './routes/dashboard/wallet'
 import { Route as DashboardWithdrawRouteImport } from './routes/dashboard/withdraw'
+import { Route as AdminAdminsIndexRouteImport } from './routes/admin/admins/index'
+import { Route as AdminAdminsAdminIdRouteImport } from './routes/admin/admins/$adminId'
 import { Route as AdminClientsIndexRouteImport } from './routes/admin/clients/index'
 import { Route as AdminClientsClientIdRouteImport } from './routes/admin/clients/$clientId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -134,6 +136,16 @@ const DashboardWithdrawRoute = DashboardWithdrawRouteImport.update({
   path: '/withdraw',
   getParentRoute: () => DashboardRoute,
 } as any)
+const AdminAdminsIndexRoute = AdminAdminsIndexRouteImport.update({
+  id: '/admins/',
+  path: '/admins/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminAdminsAdminIdRoute = AdminAdminsAdminIdRouteImport.update({
+  id: '/admins/$adminId',
+  path: '/admins/$adminId',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminClientsIndexRoute = AdminClientsIndexRouteImport.update({
   id: '/clients/',
   path: '/clients/',
@@ -176,9 +188,11 @@ export interface FileRoutesByFullPath {
   '/dashboard/withdraw': typeof DashboardWithdrawRoute
   '/admin/': typeof AdminIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/admin/admins/$adminId': typeof AdminAdminsAdminIdRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
+  '/admin/admins/': typeof AdminAdminsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -200,9 +214,11 @@ export interface FileRoutesByTo {
   '/dashboard/withdraw': typeof DashboardWithdrawRoute
   '/admin': typeof AdminIndexRoute
   '/dashboard': typeof DashboardIndexRoute
+  '/admin/admins/$adminId': typeof AdminAdminsAdminIdRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
+  '/admin/admins': typeof AdminAdminsIndexRoute
   '/admin/clients': typeof AdminClientsIndexRoute
 }
 export interface FileRoutesById {
@@ -227,9 +243,11 @@ export interface FileRoutesById {
   '/dashboard/withdraw': typeof DashboardWithdrawRoute
   '/admin/': typeof AdminIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
+  '/admin/admins/$adminId': typeof AdminAdminsAdminIdRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
+  '/admin/admins/': typeof AdminAdminsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
 }
 export interface FileRouteTypes {
@@ -255,9 +273,11 @@ export interface FileRouteTypes {
     | '/dashboard/withdraw'
     | '/admin/'
     | '/dashboard/'
+    | '/admin/admins/$adminId'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
     | '/api/payments/webhook'
+    | '/admin/admins/'
     | '/admin/clients/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -279,9 +299,11 @@ export interface FileRouteTypes {
     | '/dashboard/withdraw'
     | '/admin'
     | '/dashboard'
+    | '/admin/admins/$adminId'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
     | '/api/payments/webhook'
+    | '/admin/admins'
     | '/admin/clients'
   id:
     | '__root__'
@@ -305,9 +327,11 @@ export interface FileRouteTypes {
     | '/dashboard/withdraw'
     | '/admin/'
     | '/dashboard/'
+    | '/admin/admins/$adminId'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
     | '/api/payments/webhook'
+    | '/admin/admins/'
     | '/admin/clients/'
   fileRoutesById: FileRoutesById
 }
@@ -463,6 +487,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardWithdrawRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/admin/admins/': {
+      id: '/admin/admins/'
+      path: '/admins'
+      fullPath: '/admin/admins/'
+      preLoaderRoute: typeof AdminAdminsIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/admins/$adminId': {
+      id: '/admin/admins/$adminId'
+      path: '/admins/$adminId'
+      fullPath: '/admin/admins/$adminId'
+      preLoaderRoute: typeof AdminAdminsAdminIdRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/clients/': {
       id: '/admin/clients/'
       path: '/clients'
@@ -500,7 +538,9 @@ interface AdminRouteRouteChildren {
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminSignalsRoute: typeof AdminSignalsRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminAdminsAdminIdRoute: typeof AdminAdminsAdminIdRoute
   AdminClientsClientIdRoute: typeof AdminClientsClientIdRoute
+  AdminAdminsIndexRoute: typeof AdminAdminsIndexRoute
   AdminClientsIndexRoute: typeof AdminClientsIndexRoute
 }
 
@@ -510,7 +550,9 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminSettingsRoute: AdminSettingsRoute,
   AdminSignalsRoute: AdminSignalsRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminAdminsAdminIdRoute: AdminAdminsAdminIdRoute,
   AdminClientsClientIdRoute: AdminClientsClientIdRoute,
+  AdminAdminsIndexRoute: AdminAdminsIndexRoute,
   AdminClientsIndexRoute: AdminClientsIndexRoute,
 }
 

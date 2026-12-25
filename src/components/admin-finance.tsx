@@ -50,6 +50,7 @@ export function AdminFinancePage() {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-5 sm:px-6">
       <h1 className="font-display text-3xl">Finance and verification</h1>
+      <p className="text-sm text-muted">Review Customer deposits, withdrawals, identity checks, and support. Open Manage Customers for a single Customer’s full wallet.</p>
       {note && <p className="text-sm text-muted">{note}</p>}
 
       <section className="rounded-2xl border border-border bg-surface p-4">
@@ -159,7 +160,7 @@ export function AdminFinancePage() {
             }).then(() => setNote("Ledger adjustment recorded.")).catch((caught) => setNote(caught instanceof Error ? caught.message : "Adjustment failed."));
           }}
         >
-          <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Client id" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
+          <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="Customer id" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
           <input value={adjustAmount} onChange={(e) => setAdjustAmount(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
           <input value={adjustNote} onChange={(e) => setAdjustNote(e.target.value)} placeholder="Note" className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
           <button type="submit" className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-fg">Post ledger entry</button>

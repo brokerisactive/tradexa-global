@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { confirmFx, getWalletHome, lookupRecipient, moveFunds, previewFx } from "@/lib/finance.functions";
-import { formatMoney } from "@/lib/currency";
+import { WalletAmount } from "@/components/wallet-amount";
 
 type Home = Awaited<ReturnType<typeof getWalletHome>>;
 
@@ -89,8 +89,12 @@ export function CustomerWallet() {
         {home.wallet.balances.map((row) => (
           <article key={row.currency} className="rounded-2xl border border-white/10 bg-[#161616] p-4">
             <p className="text-xs tracking-[0.16em] text-white/50 uppercase">{row.currency}</p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums">{formatMoney(row.available, row.currency)}</p>
-            <p className="mt-1 text-xs text-white/50">Locked {formatMoney(row.locked, row.currency)}</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">
+              <WalletAmount amount={row.available} kind="real" currency={row.currency} />
+            </p>
+            <p className="mt-1 text-xs text-white/50">
+              Locked <WalletAmount amount={row.locked} kind="real" currency={row.currency} />
+            </p>
           </article>
         ))}
       </section>
@@ -115,7 +119,9 @@ export function CustomerWallet() {
         {preview && (
           <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
             <p>Rate {preview.rate.toFixed(6)} · {preview.source}</p>
-            <p className="mt-1">You receive {formatMoney(preview.destinationAmount, preview.to)}</p>
+            <p className="mt-1">
+              You receive <WalletAmount amount={preview.destinationAmount} kind="real" currency={preview.to} />
+            </p>
             <button type="button" onClick={() => void onConvert()} className="mt-3 h-11 rounded-xl bg-white px-4 text-sm font-medium text-black">
               Confirm conversion
             </button>

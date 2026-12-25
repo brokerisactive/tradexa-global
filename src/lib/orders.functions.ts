@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import { assertAdmin, assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount, sendAdminVerifyCode } from "@/lib/access.server";
+import { assertStaff, assertTechnician, claimStaff, listPeople, resolveAccess, setPersonRole, createAdminAccount, sendAdminVerifyCode } from "@/lib/access.server";
+import { assertCanManageClient } from "@/lib/admin-clients.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import {
   addNote,
@@ -38,7 +39,7 @@ function cleanQty(value: unknown): number {
 
 function cleanClientId(value: unknown): string {
   const id = String(value ?? "").trim();
-  if (!CLIENT_ID.test(id)) throw new Error("Unknown client");
+  if (!CLIENT_ID.test(id)) throw new Error("Unknown Customer");
   return id;
 }
 
@@ -47,10 +48,10 @@ function cleanName(value: unknown): string {
     .trim()
     .replace(/\s+/g, " ");
   if (name.length < 2 || name.length > 40) {
-    throw new Error("Enter a client name, 2–40 characters.");
+    throw new Error("Enter a Customer name, 2–40 characters.");
   }
   if (!/^[\p{L}\p{M}][\p{L}\p{M}'.\- ]{0,39}$/u.test(name)) {
-    throw new Error("Use letters in the client name.");
+    throw new Error("Use letters in the Customer name.");
   }
   return name;
 }
@@ -89,7 +90,7 @@ export const openAccount = createServerFn({ method: "POST" })
   .validator((data: { name: string }) => ({ name: cleanName(data?.name) }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdmin(viewer);
+    assertTechnician(viewer);
     return openClient(data.name, viewer);
   });
 
@@ -104,7 +105,7 @@ export const setAccountStatus = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertStaff(viewer);
+    await assertCanManageClient(viewer, data.id);
     return setClientStatus(data.id, data.status, viewer);
   });
 
@@ -137,6 +138,7 @@ export const submitOrder = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
+    if (viewer.role !== "client") await assertCanManageClient(viewer, data.clientId);
     return placeOrder(data, viewer);
   });
 
@@ -151,9 +153,11 @@ export const pullOrder = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
+    const owner = await orderOwner(data.id);
     if (viewer.role === "client") {
-      const owner = await orderOwner(data.id);
       if (owner !== viewer.clientId) throw new Error("That order is not on your wallet.");
+    } else if (owner) {
+      await assertCanManageClient(viewer, owner);
     }
     return cancelOrder(data.id, data.clientId, viewer);
   });
@@ -163,7 +167,7 @@ export const getNotes = createServerFn({ method: "GET" })
   .validator((data: { clientId: string }) => ({ clientId: cleanClientId(data?.clientId) }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertStaff(viewer);
+    await assertCanManageClient(viewer, data.clientId);
     return listNotes(data.clientId);
   });
 
@@ -177,7 +181,7 @@ export const writeNote = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertStaff(viewer);
+    await assertCanManageClient(viewer, data.clientId);
     return addNote(data.clientId, viewer.userId, viewer.name, data.body);
   });
 
@@ -185,7 +189,7 @@ export const getPeople = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdmin(viewer);
+    assertTechnician(viewer);
     return listPeople();
   });
 
@@ -197,7 +201,7 @@ export const setRole = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    assertAdmin(viewer);
+    assertTechnician(viewer);
     if (!data.userId) throw new Error("Unknown person");
     return setPersonRole(viewer.userId, data.userId, data.role);
   });
@@ -248,6 +252,7 @@ export const fundAccount = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
+    if (viewer.role !== "client") await assertCanManageClient(viewer, data.clientId);
     return fundReal(data.clientId, data.amount, viewer, data.wallet);
   });
 
@@ -263,6 +268,7 @@ export const withdrawAccount = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
+    if (viewer.role !== "client") await assertCanManageClient(viewer, data.clientId);
     return withdrawReal(data.clientId, data.amount, viewer);
   });
 

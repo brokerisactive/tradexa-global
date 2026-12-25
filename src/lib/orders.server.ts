@@ -1,4 +1,5 @@
 import { getSql, type Sql } from "@/lib/db";
+import { listVisibleClientIds } from "@/lib/admin-clients.server";
 import { signalVisibleToClient } from "@/lib/dashboard-math";
 import { fetchQuote, fetchQuotes } from "@/lib/market.server";
 import type {
@@ -126,6 +127,8 @@ async function readBook(
 ): Promise<Book> {
   if (sweep) await sweepWorking(sql);
   const locked = viewer.role === "client" ? viewer.clientId : null;
+  const visibleIds = await listVisibleClientIds(viewer);
+  const allowed = visibleIds ? new Set(visibleIds) : null;
 
   const clients = (
     await sql<ClientRow>`
@@ -135,10 +138,10 @@ async function readBook(
     `
   )
     .map(mapClient)
-    .filter((client) => (locked ? client.id === locked : true));
+    .filter((client) => (locked ? client.id === locked : allowed ? allowed.has(client.id) : true));
 
   const selected = clients.find((client) => client.id === (locked ?? preferredId)) ?? clients[0];
-  if (!selected) throw new Error("No client accounts on the desk.");
+  if (!selected) throw new Error("No Customer accounts on the desk.");
 
   await ensureWallets(sql, selected.id);
 
@@ -187,7 +190,7 @@ async function readBook(
     `
   )
     .map(mapOrder)
-    .filter((order) => (locked ? order.clientId === locked : true));
+    .filter((order) => (locked ? order.clientId === locked : allowed ? allowed.has(order.clientId) : true));
 
   const fills = (
     await sql<{
@@ -219,7 +222,7 @@ async function readBook(
         createdAt: stamp(row.created_at),
       }),
     )
-    .filter((fill) => (locked ? fill.clientId === locked : true));
+    .filter((fill) => (locked ? fill.clientId === locked : allowed ? allowed.has(fill.clientId) : true));
 
   const signals = await listSignals(sql, viewer, selected.id);
 
