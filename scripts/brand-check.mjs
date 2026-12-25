@@ -88,10 +88,18 @@ function brandWarningsOnDisk({
   const skillPath = join(workspaceRoot, ".grok/skills/og/SKILL.md");
   const sitePath = join(workspaceRoot, OG_SITE_REL_PATH);
   const site = readOgSite(workspaceRoot);
+  const namedCard = String(site.image ?? "")
+    .trim()
+    .replace(/^\//, "");
   const cardPath = [
+    namedCard && !namedCard.includes("..") && !namedCard.includes("/")
+      ? join(workspaceRoot, "public", namedCard)
+      : "",
     join(workspaceRoot, "public/og.jpg"),
     join(workspaceRoot, "public/og.png"),
-  ].find(existsSync);
+  ]
+    .filter(Boolean)
+    .find(existsSync);
   const warnings = [];
 
   if (cardPath !== undefined) {
