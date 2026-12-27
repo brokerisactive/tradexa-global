@@ -174,6 +174,31 @@ test("public/og.png wins when jpg is absent", () => {
   assert.doesNotMatch(out, /og\.grok\.me/);
 });
 
+test("site.image file wins over public/og.jpg for cache-busting share cards", () => {
+  const root = mkdtempSync(join(tmpdir(), "grok-og-named-"));
+  mkdirSync(join(root, "public"));
+  writeFileSync(join(root, "public/og.jpg"), "old");
+  writeFileSync(join(root, "public/og-tradexa-global.png"), "new");
+  const out = injectGrokPwaHead("<html><head></head></html>", {
+    host: "tradexaglobalfx.com",
+    cwd: root,
+    site: {
+      title: "Tradexa Global",
+      description: "Forex, crypto, indices, and commodities.",
+      card: "custom",
+      image: "/og-tradexa-global.png",
+    },
+  });
+  assert.match(
+    out,
+    /property="og:image" content="https:\/\/tradexaglobalfx\.com\/og-tradexa-global\.png"/,
+  );
+  assert.match(out, /property="og:image:type" content="image\/png"/);
+  assert.match(out, /name="twitter:image" content="https:\/\/tradexaglobalfx\.com\/og-tradexa-global\.png"/);
+  assert.match(out, /property="og:site_name" content="Tradexa Global"/);
+  assert.doesNotMatch(out, /tradexaglobalfx\.com\/og\.jpg/);
+});
+
 test("resolveOgCardAsset: disk file, then bake, then empty (placeholder)", () => {
   const empty = mkdtempSync(join(tmpdir(), "grok-og-none-"));
   assert.equal(resolveOgCardAsset({}, empty), "");

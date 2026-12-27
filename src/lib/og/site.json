@@ -1,4 +1,6 @@
 {
   "title": "Tradexa Global",
-  "card": "custom"
+  "description": "Tradexa Global. Forex, crypto, indices, and commodities, with a demo wallet, a real wallet, and signals.",
+  "card": "custom",
+  "image": "/og-tradexa-global.png"
 }
