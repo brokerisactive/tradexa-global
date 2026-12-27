@@ -1,22 +1,5 @@
 import { getSql } from "@/lib/db";
-
-const FALLBACK_USD: Record<string, number> = {
-  USD: 1,
-  EUR: 0.92,
-  GBP: 0.79,
-  NGN: 1550,
-  KES: 129,
-  ZAR: 18.2,
-  INR: 83.5,
-  GHS: 15.4,
-  CAD: 1.36,
-  AUD: 1.52,
-  JPY: 149,
-  AED: 3.67,
-  SAR: 3.75,
-  BRL: 5.1,
-  MXN: 17.2,
-};
+import { fallbackFxRate } from "@/lib/fx-fallback";
 
 const CACHE_MS = 10 * 60 * 1000;
 
@@ -25,10 +8,7 @@ function pairKey(from: string, to: string) {
 }
 
 function fallbackRate(from: string, to: string) {
-  const src = FALLBACK_USD[from.toUpperCase()];
-  const dst = FALLBACK_USD[to.toUpperCase()];
-  if (!src || !dst) throw new Error(`No FX rate available for ${from}/${to}.`);
-  return dst / src;
+  return fallbackFxRate(from, to);
 }
 
 async function readCache(pair: string) {
