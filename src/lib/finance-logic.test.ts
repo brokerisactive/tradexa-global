@@ -7,6 +7,8 @@ import { convertAmount, makeLedgerRef } from "./ledger-ref.ts";
 test("local currency follows country and avoids duplicate USD EUR GBP buckets", () => {
   assert.equal(localCurrencyFor("Nigeria", "234"), "NGN");
   assert.equal(localCurrencyFor("Kenya", null), "KES");
+  assert.equal(localCurrencyFor("Canada", "1"), "CAD");
+  assert.equal(localCurrencyFor("Egypt", "20"), "EGP");
   assert.deepEqual(walletCurrencies("NGN"), ["USD", "EUR", "GBP", "NGN"]);
   assert.deepEqual(walletCurrencies("USD"), ["USD", "EUR", "GBP"]);
 });

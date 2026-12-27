@@ -12,15 +12,10 @@ import { finishGoogleOnboarding } from "@/lib/auth/onboarding.functions";
 import type { OnboardingStatus } from "@/lib/auth/onboarding";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 import { AFTER_AUTH_PATH } from "@/lib/post-login";
+import { COUNTRY_OPTIONS, findCountry } from "@/lib/currency";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
-
-const COUNTRY_DIALS: [string, string][] = [
-  ["Nigeria", "234"], ["Kenya", "254"], ["South Africa", "27"], ["India", "91"], ["Ghana", "233"],
-  ["United States", "1"], ["United Kingdom", "44"], ["Germany", "49"], ["France", "33"], ["Canada", "1"],
-  ["Australia", "61"], ["United Arab Emirates", "971"], ["Japan", "81"], ["Brazil", "55"],
-];
 
 function generateUsername(first: string, surname: string) {
   const base = (first.slice(0, 4) + surname.slice(0, 4)).toLowerCase().replace(/[^a-z]/g, "") || "user";
@@ -63,7 +58,7 @@ export function LoginCard({
   const [homeAddress, setHomeAddress] = useState(onboarding?.homeAddress ?? "");
   const [city, setCity] = useState(onboarding?.city ?? "");
   const [state, setState] = useState(onboarding?.state ?? "");
-  const [country, setCountry] = useState(onboarding?.country || "Nigeria");
+  const [country, setCountry] = useState(findCountry(onboarding?.country)?.name || onboarding?.country || "Nigeria");
   const [phoneCountryCode, setPhoneCountryCode] = useState(onboarding?.phoneCountryCode || "234");
   const [phone, setPhone] = useState(localPhone(onboarding?.phone ?? "", onboarding?.phoneCountryCode || "234"));
   const [email, setEmail] = useState(onboarding?.email ?? "");
@@ -106,7 +101,7 @@ export function LoginCard({
     setHomeAddress(onboarding.homeAddress);
     setCity(onboarding.city);
     setState(onboarding.state);
-    if (onboarding.country) setCountry(onboarding.country);
+    if (onboarding.country) setCountry(findCountry(onboarding.country)?.name || onboarding.country);
     if (onboarding.phoneCountryCode) setPhoneCountryCode(onboarding.phoneCountryCode);
     setPhone(localPhone(onboarding.phone, onboarding.phoneCountryCode || "234"));
     setEmail(onboarding.email);
@@ -398,20 +393,24 @@ export function LoginCard({
     );
   }
 
+  const countryChoices = COUNTRY_OPTIONS.some((item) => item.country === country)
+    ? COUNTRY_OPTIONS
+    : [...COUNTRY_OPTIONS, { country, iso2: "", dial: phoneCountryCode, currency: "USD" }];
+
   const countrySelect = (
     <select
       value={country}
       onChange={(e) => {
         const next = e.target.value;
         setCountry(next);
-        const match = COUNTRY_DIALS.find((row) => row[0] === next);
-        if (match) setPhoneCountryCode(match[1]);
+        const match = findCountry(next);
+        if (match) setPhoneCountryCode(match.dial);
       }}
       className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
       required
     >
-      {COUNTRY_DIALS.map((item) => (
-        <option key={item[0]} value={item[0]}>{item[0]}</option>
+      {countryChoices.map((item) => (
+        <option key={item.iso2 || item.country} value={item.country}>{item.country}</option>
       ))}
     </select>
   );
