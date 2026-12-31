@@ -4,6 +4,7 @@ import {
   DEMO_ADMIN_BLOCKED,
   DEMO_STARTING_BALANCE,
   assertDepositAutoTransferTarget,
+  assertDepositWallet,
   assertLiveMt5Account,
   assertRealAdminWallet,
   assertWithdrawalSource,
@@ -59,6 +60,11 @@ describe("Demo finance isolation", () => {
     assert.throws(() => assertWithdrawalSource("demo_mt5"), /cannot be withdrawn/);
     assert.doesNotThrow(() => assertWithdrawalSource("real"));
     assert.doesNotThrow(() => assertWithdrawalSource(null));
+  });
+
+  it("rejects Demo as a deposit wallet", () => {
+    assert.throws(() => assertDepositWallet("demo"), /Real wallet only/);
+    assert.doesNotThrow(() => assertDepositWallet("real"));
   });
 
   it("rejects Admin credit, debit, set, adjustment, and refund against Demo", () => {

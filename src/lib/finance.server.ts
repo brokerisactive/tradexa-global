@@ -297,14 +297,17 @@ export async function createMt5Account(clientId: string, input: { kind: string; 
   const gate = await loadClientGate(clientId);
   assertFinancialAction("transfer", gate.verification, gate.account);
   await ensureFinance(clientId);
-  const kind = input.kind === "demo" || input.kind === "standard" ? input.kind : "real";
+  if (input.kind === "demo") {
+    throw new Error("Demo stays on the Dashboard. Create a Real or Standard trading account here.");
+  }
+  const kind = input.kind === "standard" ? "standard" : "real";
   const leverage = [50, 100, 200, 500].includes(input.leverage) ? input.leverage : 100;
   const local = (await listWallet(clientId)).localCurrency;
   const currency = assertAllowedRealCurrency(input.currency || "USD", local);
   const sql = await getSql();
   const id = crypto.randomUUID();
-  const login = `${kind === "demo" ? "D" : "R"}${Math.floor(100000 + Math.random() * 900000)}`;
-  const start = kind === "demo" ? DEMO_STARTING_BALANCE : 0;
+  const login = `R${Math.floor(100000 + Math.random() * 900000)}`;
+  const start = 0;
   await sql.query(
     `
     insert into mt5_accounts (id, client_id, login, kind, leverage, currency, balance, equity)
@@ -670,7 +673,10 @@ export async function requestDeposit(input: {
   amount: number;
   autoMt5Id?: string | null;
   paymentMethodId?: string | null;
+  wallet?: string | null;
 }) {
+  const { assertDepositWallet } = await import("@/lib/demo-isolation");
+  assertDepositWallet(input.wallet);
   const { createClientDeposit, listPaymentMethods } = await import("@/lib/deposit.server");
   const methods = await listPaymentMethods(false);
   const paymentMethodId = input.paymentMethodId || methods[0]?.id;
@@ -1125,8 +1131,9 @@ async function assertStaffScope(actor: Viewer, clientId: string) {
   if (!rows[0]) throw new Error("You can only manage Clients who used your Admin referrer code.");
 }
 
-export async function listTradingHistory(clientId: string) {
+export async function listTradingHistory(clientId: string, options?: { wallet?: "demo" | "real" | "all" }) {
   const sql = await getSql();
+  const wallet = options?.wallet ?? "all";
   const rows = await sql<{
     id: string;
     symbol: string;
@@ -1140,15 +1147,17 @@ export async function listTradingHistory(clientId: string) {
     from fills where client_id = ${clientId}
     order by created_at desc limit 60
   `;
-  return rows.map((row) => ({
-    id: row.id,
-    symbol: row.symbol,
-    side: row.side,
-    qty: num(row.qty),
-    price: num(row.price),
-    wallet: row.wallet === "real" ? "real" : "demo",
-    createdAt: stamp(row.created_at),
-  }));
+  return rows
+    .map((row) => ({
+      id: row.id,
+      symbol: row.symbol,
+      side: row.side,
+      qty: num(row.qty),
+      price: num(row.price),
+      wallet: row.wallet === "real" ? ("real" as const) : ("demo" as const),
+      createdAt: stamp(row.created_at),
+    }))
+    .filter((row) => wallet === "all" || row.wallet === wallet);
 }
 
 export async function resetDemoBalance(clientId: string) {
@@ -1261,5 +1270,46 @@ export async function tradeMt5FromSignal(input: {
     ok: true as const,
     message: `${input.side} ${input.qty} ${input.symbol} on ${account.login} · ${account.currency}`,
     account: await adapter.getAccount(account.id),
+    wallet: "real" as const,
   };
+}
+
+export async function followClientSignalTrade(input: {
+  clientId: string;
+  viewer: Viewer;
+  wallet: "demo" | "real";
+  accountId?: string;
+  symbol: string;
+  side: "buy" | "sell";
+  qty: number;
+}) {
+  if (input.wallet === "demo") {
+    const { placeOrder } = await import("@/lib/orders.server");
+    const result = await placeOrder(
+      {
+        clientId: input.clientId,
+        wallet: "demo",
+        symbol: input.symbol,
+        side: input.side,
+        orderType: "market",
+        qty: input.qty,
+        limitPrice: null,
+      },
+      input.viewer,
+    );
+    if (!result.ok) throw new Error(result.reason || result.message || "Could not place that Demo trade.");
+    return {
+      ok: true as const,
+      message: result.message ?? `Demo · ${input.side} ${input.qty} ${input.symbol}`,
+      wallet: "demo" as const,
+    };
+  }
+  if (!input.accountId) throw new Error("Choose one of your MT5 accounts.");
+  return tradeMt5FromSignal({
+    clientId: input.clientId,
+    accountId: input.accountId,
+    symbol: input.symbol,
+    side: input.side,
+    qty: input.qty,
+  });
 }

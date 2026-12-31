@@ -58,9 +58,10 @@ export const getWalletHome = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
     const clientId = clientIdOf(viewer);
+    const { clientFacingTradingAccounts } = await import("@/lib/demo-isolation");
     return {
       wallet: await listWallet(clientId),
-      accounts: await listMt5Accounts(clientId),
+      accounts: clientFacingTradingAccounts(await listMt5Accounts(clientId)),
       gate: await loadClientGate(clientId),
     };
   });
@@ -95,7 +96,8 @@ export const createTradingAccount = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    return createMt5Account(clientIdOf(viewer), data);
+    const { clientFacingTradingAccounts } = await import("@/lib/demo-isolation");
+    return clientFacingTradingAccounts(await createMt5Account(clientIdOf(viewer), data));
   });
 
 export const moveFunds = createServerFn({ method: "POST" })
@@ -157,11 +159,12 @@ export const lookupRecipient = createServerFn({ method: "POST" })
 
 export const startDeposit = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { currency: string; amount: number; paymentMethodId: string; autoMt5Id?: string | null }) => ({
+  .validator((data: { currency: string; amount: number; paymentMethodId: string; autoMt5Id?: string | null; wallet?: string | null }) => ({
     currency: String(data.currency ?? "USD").toUpperCase(),
     amount: amountOf(data.amount),
     paymentMethodId: String(data.paymentMethodId ?? ""),
     autoMt5Id: data.autoMt5Id ? String(data.autoMt5Id) : null,
+    wallet: data.wallet ? String(data.wallet) : "real",
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
@@ -203,7 +206,7 @@ export const getFinanceHistory = createServerFn({ method: "GET" })
     const clientId = clientIdOf(viewer);
     return {
       ledger: await listLedger(clientId, data.category),
-      trades: await listTradingHistory(clientId),
+      trades: await listTradingHistory(clientId, { wallet: "real" }),
     };
   });
 
@@ -449,15 +452,17 @@ export const resetCustomerDemoBalance = createServerFn({ method: "POST" })
 
 export const followSignalTrade = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { accountId: string; symbol: string; side: "buy" | "sell"; qty: number }) => ({
+  .validator((data: { accountId?: string; wallet?: string; symbol: string; side: "buy" | "sell"; qty: number }) => ({
     accountId: String(data.accountId ?? ""),
+    wallet: data.wallet === "demo" ? ("demo" as const) : ("real" as const),
     symbol: String(data.symbol ?? "").toUpperCase(),
     side: data.side === "sell" ? ("sell" as const) : ("buy" as const),
     qty: Number(data.qty) || 1,
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    return tradeMt5FromSignal({ clientId: clientIdOf(viewer), ...data });
+    const { followClientSignalTrade } = await import("@/lib/finance.server");
+    return followClientSignalTrade({ clientId: clientIdOf(viewer), viewer, ...data });
   });
 
 export const getDepositPaymentHint = createServerFn({ method: "POST" })

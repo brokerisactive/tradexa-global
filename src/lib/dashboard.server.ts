@@ -8,7 +8,7 @@ import type {
   DashboardPosition,
 } from "@/lib/dashboard.types";
 import { loadBook } from "@/lib/orders.server";
-import { listMt5Accounts, listWallet } from "@/lib/finance.server";
+import { listMt5Accounts, listTradingHistory, listWallet } from "@/lib/finance.server";
 import {
   demoMt5Usd,
   liveMt5Usd,
@@ -224,6 +224,14 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
       positions,
     ),
     positions,
+    demoTrades: (await listTradingHistory(viewer.clientId, { wallet: "demo" }).catch(() => [])).map((row) => ({
+      id: row.id,
+      symbol: row.symbol,
+      side: row.side,
+      qty: row.qty,
+      price: row.price,
+      createdAt: row.createdAt,
+    })),
     movements,
     signals,
   };

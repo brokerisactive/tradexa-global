@@ -20,7 +20,7 @@ export function CustomerTransactions() {
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Transactions</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Financial and trading history</h1>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Real wallet financial and trading history</h1>
       </section>
       <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -59,7 +59,7 @@ export function CustomerTransactions() {
               <li key={row.id} className="flex items-start justify-between gap-3 py-3 text-sm">
                 <div>
                   <p className="font-medium">{row.side} {row.symbol}</p>
-                  <p className="text-xs text-white/50">{row.wallet === "demo" ? "Demo" : "Real"} · {row.qty} @ {row.price} · {new Date(row.createdAt).toLocaleString()}</p>
+                  <p className="text-xs text-white/50">Real · {row.qty} @ {row.price} · {new Date(row.createdAt).toLocaleString()}</p>
                 </div>
               </li>
             ))}

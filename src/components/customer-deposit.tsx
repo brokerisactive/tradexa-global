@@ -188,7 +188,7 @@ export function CustomerDeposit() {
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Deposit Funds</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Deposit to your Real wallet</h1>
         <p className="mt-2 text-sm text-white/60">
-          Deposits credit the Real wallet only. Demo cannot be funded from a deposit.
+          Deposits credit the Real wallet only.
         </p>
       </section>
 

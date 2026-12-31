@@ -1,6 +1,7 @@
 import { getSql } from "@/lib/db";
 import { assertFinancialAction } from "@/lib/account-permissions";
 import { assertAllowedRealCurrency } from "@/lib/real-wallet";
+import { assertDepositWallet } from "@/lib/demo-isolation";
 import { makeLedgerRef } from "@/lib/ledger-ref";
 import type { Viewer } from "@/lib/orders.types";
 import {
@@ -457,13 +458,16 @@ export async function createClientDeposit(input: {
   amount: number;
   paymentMethodId: string;
   autoMt5Id?: string | null;
+  wallet?: string | null;
 }) {
+  assertDepositWallet(input.wallet);
   const gate = await loadClientGate(input.clientId);
   assertFinancialAction("deposit", gate.verification, gate.account);
   await ensureFinance(input.clientId);
   const wallet = await listWallet(input.clientId);
   const currency = assertAllowedRealCurrency(input.currency, wallet.localCurrency);
   if (currency === "DEMO") throw new Error("Demo cannot be funded from a deposit.");
+  assertDepositWallet(currency);
   const methods = await listPaymentMethods(false);
   const method = methods.find((row) => row.id === input.paymentMethodId);
   if (!method) throw new Error("Choose a payment method.");

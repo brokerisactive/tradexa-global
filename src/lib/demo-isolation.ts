@@ -10,6 +10,9 @@ export const DEMO_FINANCE_BLOCKED =
 export const DEMO_ADMIN_BLOCKED =
   "Admin finance tools act only on Real wallet balances, never on Demo.";
 
+export const DEMO_DEPOSIT_BLOCKED =
+  "Deposits credit the Real wallet only. Demo cannot be funded from a deposit.";
+
 export function isDemoKind(kind: string | null | undefined): boolean {
   return kind === "demo";
 }
@@ -51,6 +54,35 @@ export function assertWithdrawalSource(source: string | null | undefined) {
   if (isDemoKind(source) || source === "demo_wallet" || source === "demo_mt5") {
     throw new Error("Withdrawals come from the Real wallet only. Demo balances cannot be withdrawn.");
   }
+}
+
+export function assertDepositWallet(wallet: string | null | undefined) {
+  if (isDemoKind(wallet) || wallet === "demo_wallet" || wallet === "demo_mt5" || wallet === "DEMO") {
+    throw new Error(DEMO_DEPOSIT_BLOCKED);
+  }
+}
+
+/** Client finance pages list Real and Standard accounts only. Demo stays on the Dashboard. */
+export function clientFacingTradingAccounts<T extends { kind: string }>(accounts: T[]): T[] {
+  return liveTradingAccounts(accounts);
+}
+
+export function clientFacingTrades<T extends { wallet: string }>(trades: T[]): T[] {
+  return trades.filter((trade) => trade.wallet !== "demo");
+}
+
+export function signalTradeWallet(wallet: string | null | undefined): "demo" | "real" {
+  return wallet === "demo" ? "demo" : "real";
+}
+
+/** Demo signal trades stay on the Demo book. Real signal trades use the Real path. */
+export function signalTradeEffects(wallet: string | null | undefined) {
+  const book = signalTradeWallet(wallet);
+  return {
+    book,
+    writesLedger: tradeWritesFinancialLedger(book),
+    affectsRealWallet: book === "real",
+  };
 }
 
 /** Demo trades stay on the Demo book. They never write financial ledger rows. */

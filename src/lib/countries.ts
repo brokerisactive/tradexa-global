@@ -234,10 +234,19 @@ for (const country of COUNTRIES) {
 
 const DIAL_CODES = [...new Set(COUNTRIES.map((country) => country.dial))].sort((a, b) => b.length - a.length || a.localeCompare(b));
 
+/** Most common default when several countries share one dial code. */
 const DIAL_PRIMARY_ISO: Record<string, string> = {
   "1": "US",
   "7": "RU",
+  "44": "GB",
 };
+
+const COUNTRIES_BY_DIAL = new Map<string, CountryRecord[]>();
+for (const country of COUNTRIES) {
+  const list = COUNTRIES_BY_DIAL.get(country.dial) ?? [];
+  list.push(country);
+  COUNTRIES_BY_DIAL.set(country.dial, list);
+}
 
 export function findCountry(value: string | null | undefined) {
   const raw = (value ?? "").trim();
@@ -252,10 +261,39 @@ export function matchDialCode(value: string | null | undefined) {
   return DIAL_CODES.find((dial) => digitsOnly.startsWith(dial)) ?? "";
 }
 
+export function countriesForDial(dial: string) {
+  return COUNTRIES_BY_DIAL.get(dial) ?? [];
+}
+
+export function defaultCountryForDial(dial: string) {
+  const matches = countriesForDial(dial);
+  if (matches.length === 0) return undefined;
+  const primaryIso = DIAL_PRIMARY_ISO[dial];
+  if (primaryIso) {
+    const primary = matches.find((country) => country.iso2 === primaryIso);
+    if (primary) return primary;
+  }
+  return matches[0];
+}
+
+/**
+ * Resolve a typed phone country code to a country once the digits form a
+ * complete known dial code. Shared codes keep the current country when it
+ * already uses that code; otherwise they pick the most common default.
+ * Incomplete prefixes return undefined so the country field stays put.
+ */
+export function countryForDialCode(dial: string | null | undefined, currentCountry?: string | null) {
+  const code = (dial ?? "").replace(/\D+/g, "");
+  if (!code || !COUNTRIES_BY_DIAL.has(code)) return undefined;
+  const current = findCountry(currentCountry);
+  if (current && current.dial === code) return current;
+  return defaultCountryForDial(code);
+}
+
 export function currencyForDial(dial: string) {
   const primaryIso = DIAL_PRIMARY_ISO[dial];
   if (primaryIso) return findCountry(primaryIso)?.currency;
-  return COUNTRIES.find((country) => country.dial === dial)?.currency;
+  return defaultCountryForDial(dial)?.currency ?? COUNTRIES.find((country) => country.dial === dial)?.currency;
 }
 
 export function uniqueCountryCurrencies() {

@@ -51,6 +51,14 @@ export type CustomerDashboard = {
   demo: DashboardWallet;
   real: DashboardWallet;
   positions: DashboardPosition[];
+  demoTrades: Array<{
+    id: string;
+    symbol: string;
+    side: string;
+    qty: number;
+    price: number;
+    createdAt: string;
+  }>;
   movements: CashMovement[];
   signals: Signal[];
 };

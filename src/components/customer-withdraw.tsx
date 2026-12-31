@@ -36,7 +36,7 @@ export function CustomerWithdraw() {
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Withdraw Funds</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Withdraw from wallet</h1>
         <p className="mt-2 text-sm text-white/60">
-          Withdrawals come from the Real wallet only. Demo balances cannot be withdrawn. Withdrawals unlock only when verification is Approved and the account is Active.
+          Withdrawals come from the Real wallet only. Withdrawals unlock only when verification is Approved and the account is Active.
         </p>
       </section>
       {locked && (

@@ -110,27 +110,37 @@ export function CustomerDashboard() {
                   Available <WalletAmount amount={wallet.freeCash} kind={wallet.kind} />
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Link
-                    to="/desk"
-                    search={{ wallet: wallet.kind }}
-                    className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black"
-                  >
-                    Trade {wallet.kind}
-                  </Link>
-                  {wallet.kind === "demo" && (
-                    <button
-                      type="button"
-                      className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm"
-                      onClick={() => {
-                        void resetCustomerDemoBalance()
-                          .then(() => reload())
-                          .then(() => setResetNote("Demo balance restored to the system starting amount."))
-                          .catch((caught) => setResetNote(caught instanceof Error ? caught.message : "Could not reset Demo."));
-                      }}
+                  {wallet.kind === "real" ? (
+                    <Link
+                      to="/desk"
+                      search={{ wallet: "real" }}
+                      className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black"
                     >
-                      Reset demo balance
-                    </button>
-                  )}
+                      Trade Real
+                    </Link>
+                  ) : null}
+                  {wallet.kind === "demo" ? (
+                    <>
+                      <Link
+                        to="/dashboard/signals"
+                        className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm"
+                      >
+                        Trade Demo from signals
+                      </Link>
+                      <button
+                        type="button"
+                        className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm"
+                        onClick={() => {
+                          void resetCustomerDemoBalance()
+                            .then(() => reload())
+                            .then(() => setResetNote("Demo balance restored to the system starting amount."))
+                            .catch((caught) => setResetNote(caught instanceof Error ? caught.message : "Could not reset Demo."));
+                        }}
+                      >
+                        Reset demo balance
+                      </button>
+                    </>
+                  ) : null}
                 </div>
               </article>
             );
@@ -179,6 +189,29 @@ export function CustomerDashboard() {
                 </li>
               );
             })}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 sm:p-5">
+        <p className="text-[11px] tracking-[0.16em] text-white/50 uppercase">Demo trading history</p>
+        <h2 className="mt-1 font-display text-2xl">Demo trades</h2>
+        {(data.demoTrades ?? []).length === 0 ? (
+          <p className="mt-4 text-sm text-white/60">No Demo trades yet. Follow a signal on Demo to practice.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-white/10">
+            {(data.demoTrades ?? []).slice(0, 8).map((row) => (
+              <li key={row.id} className="flex items-start justify-between gap-3 py-3 text-sm">
+                <div>
+                  <p className="font-medium">
+                    {row.side} {row.symbol}
+                  </p>
+                  <p className="text-xs text-white/50">
+                    Demo · {row.qty} @ {money(row.price)} · {when(row.createdAt)}
+                  </p>
+                </div>
+              </li>
+            ))}
           </ul>
         )}
       </section>

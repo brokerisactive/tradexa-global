@@ -122,11 +122,11 @@ export function Desk({
   const [notes, setNotes] = useState<ClientNote[]>([]);
   const [noteBody, setNoteBody] = useState("");
   const [noting, setNoting] = useState(false);
-  const [wallet, setWallet] = useState<WalletKind>(initialWallet);
+  const [wallet, setWallet] = useState<WalletKind>(clientChrome ? "real" : initialWallet);
 
   useEffect(() => {
-    setWallet(initialWallet);
-  }, [initialWallet]);
+    setWallet(clientChrome ? "real" : initialWallet);
+  }, [initialWallet, clientChrome]);
   const [fundAmount, setFundAmount] = useState("1000");
   const [funding, setFunding] = useState(false);
   const [signalSide, setSignalSide] = useState<Side>("buy");
@@ -658,25 +658,29 @@ export function Desk({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-xs font-medium tracking-widest text-primary uppercase">Inside the account</p>
-              <h2 className="font-display text-2xl">Demo or real</h2>
+              <h2 className="font-display text-2xl">{clientChrome ? "Real wallet" : "Demo or real"}</h2>
               <p className="text-sm text-muted">
-                Demo trades with virtual cash. Real starts empty — fund it, then the same ticket and signals trade that book.
+                {clientChrome
+                  ? "This desk trades the Real book. Fund a Real account from My Wallet before placing orders."
+                  : "Demo trades with virtual cash. Real starts empty — fund it, then the same ticket and signals trade that book."}
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {(["demo", "real"] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => setWallet(kind)}
-                  className={`h-11 rounded-xl px-4 text-sm ${
-                    wallet === kind ? "bg-primary text-primary-fg" : "border border-border text-muted"
-                  }`}
-                >
-                  {kind === "demo" ? "Demo" : "Real"} · {book ? <WalletAmount amount={kind === "demo" ? book.demoCash : book.realCash} kind={kind} /> : "—"}
-                </button>
-              ))}
-            </div>
+            {!clientChrome && (
+              <div className="grid grid-cols-2 gap-2">
+                {(["demo", "real"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => setWallet(kind)}
+                    className={`h-11 rounded-xl px-4 text-sm ${
+                      wallet === kind ? "bg-primary text-primary-fg" : "border border-border text-muted"
+                    }`}
+                  >
+                    {kind === "demo" ? "Demo" : "Real"} · {book ? <WalletAmount amount={kind === "demo" ? book.demoCash : book.realCash} kind={kind} /> : "—"}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           {wallet === "real" && selectedClient && (
             <form onSubmit={(event) => void fund(event)} className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">

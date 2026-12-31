@@ -16,7 +16,7 @@ export const Route = createFileRoute("/desk")({
 
 function DeskRoute() {
   const { user, isPending } = useCurrentUserState();
-  const wallet = Route.useSearch().wallet ?? "demo";
+  const wallet = Route.useSearch().wallet ?? "real";
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -74,7 +74,7 @@ function DeskRoute() {
     }
     return (
       <CustomerShell name={viewer.name}>
-        <Desk initialWallet={wallet} clientChrome />
+        <Desk initialWallet="real" clientChrome />
       </CustomerShell>
     );
   }
