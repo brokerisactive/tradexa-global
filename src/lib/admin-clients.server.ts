@@ -7,6 +7,20 @@ import { assertRealAdminWallet, demoMt5Usd, liveMt5Usd, realWalletUsd } from "@/
 import { localCurrencyFor } from "@/lib/currency";
 import { makeLedgerRef } from "@/lib/ledger-ref";
 import { assertAllowedRealCurrency, planRealWalletAction } from "@/lib/real-wallet";
+import {
+  displayClientLedgerText,
+  ForbiddenClientBalancesError,
+  assertCanViewClientBalances,
+  isRealMt5Kind,
+  sumAdminCurrencyTotals,
+  sumRealMt5ByCurrency,
+  sumWalletBalancesByCurrency,
+  visibleWalletBalances,
+  type AdminCurrencyTotals,
+  type CurrencyMt5Total,
+  type CurrencyWalletTotal,
+  type RealMt5AccountBalance,
+} from "@/lib/client-balances";
 
 export { assertAdminAccount, assertDeskManager };
 
@@ -33,6 +47,7 @@ export type ReferredClient = {
   demoCash: number;
   realCash: number;
   walletBalances: CustomerWalletBalance[];
+  realMt5Accounts: RealMt5AccountBalance[];
   createdAt: string;
 };
 
@@ -78,6 +93,9 @@ export type AdminOverview = {
   clientCount: number;
   realTotal: number;
   demoTotal: number;
+  realWalletTotals: CurrencyWalletTotal[];
+  realMt5Totals: CurrencyMt5Total[];
+  adminBalanceTotals: AdminCurrencyTotals[];
   openSignals: number;
   recentClients: ReferredClient[];
   recentLedger: WalletLedgerRow[];
@@ -135,8 +153,13 @@ function mapClient(row: ClientJoinRow, walletBalances: CustomerWalletBalance[] =
     demoCash: num(row.demo_cash),
     realCash: num(row.real_cash),
     walletBalances,
+    realMt5Accounts: [],
     createdAt: stamp(row.created_at),
   };
+}
+
+async function resolveSql(sql?: Sql): Promise<Sql> {
+  return sql ?? getSql();
 }
 
 const CLIENT_SELECT = `
@@ -236,22 +259,26 @@ export async function clientBelongsToAdmin(sql: Sql, adminUserId: string, client
   return Boolean(rows[0]);
 }
 
-export async function assertAdminOwnsClient(viewer: Viewer, clientId: string) {
+export async function assertAdminOwnsClient(viewer: Viewer, clientId: string, sql?: Sql) {
   assertAdminAccount(viewer);
-  const sql = await getSql();
-  const owned = await clientBelongsToAdmin(sql, viewer.userId, clientId);
-  if (!owned) throw new Error("You can only manage Customers who used your Admin referrer code.");
+  const db = await resolveSql(sql);
+  const owned = await clientBelongsToAdmin(db, viewer.userId, clientId);
+  if (!owned) {
+    throw new ForbiddenClientBalancesError("You can only manage Clients who used your Admin referrer code.");
+  }
 }
 
-export async function assertCanManageClient(viewer: Viewer, clientId: string) {
-  assertDeskManager(viewer);
+export async function assertCanManageClient(viewer: Viewer, clientId: string, sql?: Sql) {
+  if (viewer.role !== "admin" && viewer.role !== "technician") {
+    throw new ForbiddenClientBalancesError();
+  }
+  const db = await resolveSql(sql);
   if (viewer.role === "technician") {
-    const sql = await getSql();
-    const rows = await sql<{ id: string }>`select id from clients where id = ${clientId}`;
-    if (!rows[0]) throw new Error("Unknown Customer.");
+    const rows = await db<{ id: string }>`select id from clients where id = ${clientId}`;
+    if (!rows[0]) throw new Error("Unknown Client.");
     return;
   }
-  await assertAdminOwnsClient(viewer, clientId);
+  await assertAdminOwnsClient(viewer, clientId, db);
 }
 
 export async function listVisibleClientIds(viewer: Viewer): Promise<string[] | null> {
@@ -270,9 +297,9 @@ export async function listVisibleClientIds(viewer: Viewer): Promise<string[] | n
   return rows.map((row) => row.id);
 }
 
-export async function listReferredClients(adminUserId: string): Promise<ReferredClient[]> {
-  const sql = await getSql();
-  const rows = await sql.query<ClientJoinRow>(
+export async function listReferredClients(adminUserId: string, sql?: Sql): Promise<ReferredClient[]> {
+  const db = await resolveSql(sql);
+  const rows = await db.query<ClientJoinRow>(
     `
     select ${CLIENT_SELECT}
     from clients c
@@ -282,12 +309,12 @@ export async function listReferredClients(adminUserId: string): Promise<Referred
     `,
     [adminUserId],
   );
-  return attachWalletBalances(rows);
+  return attachWalletBalances(rows, db);
 }
 
-export async function listAllClients(): Promise<ReferredClient[]> {
-  const sql = await getSql();
-  const rows = await sql.query<ClientJoinRow>(
+export async function listAllClients(sql?: Sql): Promise<ReferredClient[]> {
+  const db = await resolveSql(sql);
+  const rows = await db.query<ClientJoinRow>(
     `
     select ${CLIENT_SELECT}
     from clients c
@@ -295,41 +322,58 @@ export async function listAllClients(): Promise<ReferredClient[]> {
     order by c.created_at desc, c.name
     `,
   );
-  return attachWalletBalances(rows);
+  return attachWalletBalances(rows, db);
 }
 
-async function attachWalletBalances(rows: ClientJoinRow[]): Promise<ReferredClient[]> {
+async function attachWalletBalances(rows: ClientJoinRow[], sql: Sql): Promise<ReferredClient[]> {
   if (rows.length === 0) return [];
-  const sql = await getSql();
-  const balances = await sql<{
+  const ids = rows.map((row) => row.id);
+  const placeholders = ids.map((_, index) => `$${index + 1}`).join(", ");
+  const balances = await sql.query<{
     client_id: string;
     currency: string;
     available: number | string;
     locked: number | string;
-  }>`
+  }>(
+    `
     select client_id, currency, available, locked
     from wallet_balances
+    where client_id in (${placeholders})
     order by currency
-  `;
+    `,
+    ids,
+  );
   const byClient = new Map<string, CustomerWalletBalance[]>();
   for (const row of balances) {
     const list = byClient.get(row.client_id) ?? [];
     list.push({ currency: row.currency, available: num(row.available), locked: num(row.locked) });
     byClient.set(row.client_id, list);
   }
-  const mt5Rows = await sql<{
-    client_id: string;
-    kind: string;
-    currency: string;
-    balance: number | string;
-    equity: number | string;
-  }>`
-    select client_id, kind, currency, balance, equity from mt5_accounts
-  `.catch(() => []);
-  const mt5ByClient = new Map<string, Array<{ kind: string; currency: string; balance: number; equity: number }>>();
+  const mt5Rows = await sql
+    .query<{
+      id: string;
+      client_id: string;
+      login: string;
+      kind: string;
+      currency: string;
+      balance: number | string;
+      equity: number | string;
+    }>(
+      `
+      select id, client_id, login, kind, currency, balance, equity
+      from mt5_accounts
+      where client_id in (${placeholders})
+      order by created_at
+      `,
+      ids,
+    )
+    .catch(() => []);
+  const mt5ByClient = new Map<string, Array<{ id: string; login: string; kind: string; currency: string; balance: number; equity: number }>>();
   for (const row of mt5Rows) {
     const list = mt5ByClient.get(row.client_id) ?? [];
     list.push({
+      id: row.id,
+      login: row.login,
       kind: row.kind,
       currency: row.currency,
       balance: num(row.balance),
@@ -338,7 +382,7 @@ async function attachWalletBalances(rows: ClientJoinRow[]): Promise<ReferredClie
     mt5ByClient.set(row.client_id, list);
   }
   return rows.map((row) => {
-    const walletBalances = byClient.get(row.id) ?? [];
+    const walletBalances = visibleWalletBalances(byClient.get(row.id) ?? []);
     const accounts = mt5ByClient.get(row.id) ?? [];
     const mapped = mapClient(row, walletBalances);
     const wallet = realWalletUsd(walletBalances);
@@ -346,22 +390,31 @@ async function attachWalletBalances(rows: ClientJoinRow[]): Promise<ReferredClie
     const demo = demoMt5Usd(accounts);
     return {
       ...mapped,
+      realMt5Accounts: accounts
+        .filter((account) => isRealMt5Kind(account.kind))
+        .map((account) => ({
+          id: account.id,
+          login: account.login,
+          currency: account.currency,
+          balance: account.balance,
+          equity: account.equity,
+        })),
       realCash: wallet.total + live.balance + mapped.realCash,
       demoCash: demo.balance || mapped.demoCash,
     };
   });
 }
 
-export async function listManagedClients(viewer: Viewer): Promise<ReferredClient[]> {
-  assertDeskManager(viewer);
-  if (viewer.role === "technician") return listAllClients();
-  return listReferredClients(viewer.userId);
+export async function listManagedClients(viewer: Viewer, sql?: Sql): Promise<ReferredClient[]> {
+  assertCanViewClientBalances(viewer);
+  if (viewer.role === "technician") return listAllClients(sql);
+  return listReferredClients(viewer.userId, sql);
 }
 
-export async function getReferredClient(adminUserId: string, clientId: string): Promise<ReferredClient> {
-  const sql = await getSql();
-  await ensureWallets(sql, clientId);
-  const rows = await sql.query<ClientJoinRow>(
+export async function getReferredClient(adminUserId: string, clientId: string, sql?: Sql): Promise<ReferredClient> {
+  const db = await resolveSql(sql);
+  if (!sql) await ensureWallets(db, clientId);
+  const rows = await db.query<ClientJoinRow>(
     `
     select ${CLIENT_SELECT}
     from clients c
@@ -371,21 +424,25 @@ export async function getReferredClient(adminUserId: string, clientId: string): 
     `,
     [adminUserId, clientId],
   );
-  if (!rows[0]) throw new Error("You can only manage Customers who used your Admin referrer code.");
-  const [client] = await attachWalletBalances(rows);
+  if (!rows[0]) {
+    throw new ForbiddenClientBalancesError("You can only manage Clients who used your Admin referrer code.");
+  }
+  const [client] = await attachWalletBalances(rows, db);
   return client;
 }
 
-export async function getManagedClient(viewer: Viewer, clientId: string): Promise<ReferredClient> {
-  await assertCanManageClient(viewer, clientId);
-  const { ensureFinance } = await import("@/lib/finance.server");
-  await ensureFinance(clientId);
-  if (viewer.role === "technician") {
-    const sql = await getSql();
-    await ensureWallets(sql, clientId);
-    return readAnyClient(sql, clientId);
+export async function getManagedClient(viewer: Viewer, clientId: string, sql?: Sql): Promise<ReferredClient> {
+  await assertCanManageClient(viewer, clientId, sql);
+  const db = await resolveSql(sql);
+  if (!sql) {
+    const { ensureFinance } = await import("@/lib/finance.server");
+    await ensureFinance(clientId);
   }
-  return getReferredClient(viewer.userId, clientId);
+  if (viewer.role === "technician") {
+    if (!sql) await ensureWallets(db, clientId);
+    return readAnyClient(db, clientId);
+  }
+  return getReferredClient(viewer.userId, clientId, db);
 }
 
 export async function listClientLedger(clientId: string, limit = 30): Promise<WalletLedgerRow[]> {
@@ -414,7 +471,7 @@ export async function listClientLedger(clientId: string, limit = 30): Promise<Wa
       clientId: row.client_id,
       clientName: row.client_name,
       amount: num(row.amount),
-      note: [row.ref, row.currency, row.note].filter(Boolean).join(" · "),
+      note: [row.ref, row.currency, displayClientLedgerText(row.note)].filter(Boolean).join(" · "),
       actorName: row.actor_name,
       createdAt: stamp(row.created_at),
     }));
@@ -551,7 +608,7 @@ export async function listDeskSignals(limit = 24): Promise<Signal[]> {
 }
 
 export async function getAdminOverview(viewer: Viewer): Promise<AdminOverview> {
-  assertDeskManager(viewer);
+  assertCanViewClientBalances(viewer);
   const sql = await getSql();
   const clients = await listManagedClients(viewer);
   const referrerCodes =
@@ -565,6 +622,9 @@ export async function getAdminOverview(viewer: Viewer): Promise<AdminOverview> {
     clientCount: clients.length,
     realTotal: clients.reduce((sum, client) => sum + client.realCash, 0),
     demoTotal: clients.reduce((sum, client) => sum + client.demoCash, 0),
+    realWalletTotals: sumWalletBalancesByCurrency(clients),
+    realMt5Totals: sumRealMt5ByCurrency(clients),
+    adminBalanceTotals: viewer.role === "technician" ? sumAdminCurrencyTotals(clients) : [],
     openSignals: num(signals[0]?.n),
     recentClients: clients.slice(0, 5),
     recentLedger: await listManagedLedger(viewer, 8),
@@ -662,7 +722,7 @@ export async function manageClientWallet(input: {
 
   const sql = await getSql();
   const exists = await sql<{ id: string }>`select id from clients where id = ${clientId}`;
-  if (!exists[0]) throw new Error("Unknown Customer.");
+  if (!exists[0]) throw new Error("Unknown Client.");
   const { ensureFinance } = await import("@/lib/finance.server");
   await ensureFinance(clientId);
 
@@ -744,8 +804,8 @@ async function readAnyClient(sql: Sql, clientId: string): Promise<ReferredClient
     `,
     [clientId],
   );
-  if (!rows[0]) throw new Error("Unknown Customer.");
-  const [client] = await attachWalletBalances(rows);
+  if (!rows[0]) throw new Error("Unknown Client.");
+  const [client] = await attachWalletBalances(rows, sql);
   return client;
 }
 

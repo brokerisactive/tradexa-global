@@ -29,7 +29,7 @@ export type CustomerPasswordStatus = {
 
 export class ForbiddenPasswordError extends Error {
   readonly status = 403;
-  constructor(message = "Only TwinkleTechnician can manage customer passwords.") {
+  constructor(message = "Only TwinkleTechnician can manage client passwords.") {
     super(message);
     this.name = "ForbiddenPasswordError";
   }
@@ -43,7 +43,7 @@ export class MustChangePasswordError extends Error {
   }
 }
 
-/** Only the technician role may manage customer passwords. Admins and customers are rejected. */
+/** Only the technician role may manage client passwords. Admins and customers are rejected. */
 export function assertTechnicianPasswordAccess(viewer: Pick<Viewer, "role">): void {
   if (viewer.role !== "technician") {
     throw new ForbiddenPasswordError();
@@ -75,7 +75,7 @@ export function loginMethodsLabel(methods: PasswordLoginMethods): string {
 export function passwordActionLabel(action: string): string {
   if (action === "set_password") return "Set a new password";
   if (action === "send_reset_email") return "Sent a password reset email";
-  if (action === "customer_changed_password") return "Customer chose a new password";
+  if (action === "customer_changed_password") return "Client chose a new password";
   return action;
 }
 

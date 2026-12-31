@@ -5,7 +5,7 @@ import type { DashboardPosition, DashboardWallet } from "./dashboard.types.ts";
 export const DEMO_STARTING_BALANCE = 100_000;
 
 export const DEMO_FINANCE_BLOCKED =
-  "Demo accounts are system-funded and cannot move money with the Real wallet, Real trading accounts, or other customers.";
+  "Demo accounts are system-funded and cannot move money with the Real wallet, Real trading accounts, or other clients.";
 
 export const DEMO_ADMIN_BLOCKED =
   "Admin finance tools act only on Real wallet balances, never on Demo.";

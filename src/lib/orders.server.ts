@@ -141,7 +141,7 @@ async function readBook(
     .filter((client) => (locked ? client.id === locked : allowed ? allowed.has(client.id) : true));
 
   const selected = clients.find((client) => client.id === (locked ?? preferredId)) ?? clients[0];
-  if (!selected) throw new Error("No Customer accounts on the desk.");
+  if (!selected) throw new Error("No Client accounts on the desk.");
 
   await ensureWallets(sql, selected.id);
 

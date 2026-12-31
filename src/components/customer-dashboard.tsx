@@ -50,7 +50,7 @@ export function CustomerDashboard() {
   return (
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6 sm:px-7 sm:py-8">
-        <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Customer Dashboard</p>
+        <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Client Dashboard</p>
         <h1 className="mt-3 font-sans text-3xl font-semibold tracking-tight sm:text-5xl">
           Welcome to your account
         </h1>

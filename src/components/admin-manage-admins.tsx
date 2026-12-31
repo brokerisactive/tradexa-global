@@ -90,7 +90,7 @@ export function ManageAdminsPage() {
       <p className="text-xs font-medium tracking-widest text-primary uppercase">TwinkleTechnician</p>
       <h1 className="font-display text-3xl">Manage Admins</h1>
       <p className="text-sm text-muted">
-        Create and manage Admin accounts. Each Admin owns a referrer code. Customers use that Admin code at registration and do not receive a referrer code of their own.
+        Create and manage Admin accounts. Each Admin owns a referrer code. Clients use that Admin code at registration and do not receive a referrer code of their own.
       </p>
       {error && <p className="text-sm text-down">{error}</p>}
       {flash && <p className="text-sm text-up">{flash}</p>}
@@ -152,7 +152,7 @@ export function ManageAdminsPage() {
                     <p className="font-medium">{admin.name}</p>
                     <p className="text-xs text-muted">{admin.email || "No email"}</p>
                     <p className="mt-1 text-xs text-muted">
-                      Admin referrer {admin.referrerCodes.join(", ") || "none"} · {admin.customerCount} Customer{admin.customerCount === 1 ? "" : "s"}
+                      Admin referrer {admin.referrerCodes.join(", ") || "none"} · {admin.customerCount} Client{admin.customerCount === 1 ? "" : "s"}
                     </p>
                     <p className="mt-1 text-xs text-muted">
                       {admin.emailVerified ? "Email verified" : "Needs verification"} · {roleLabel(admin.role)}
@@ -164,7 +164,7 @@ export function ManageAdminsPage() {
                       search={{ admin: admin.userId }}
                       className="inline-flex h-11 items-center rounded-xl border border-border px-3 text-sm"
                     >
-                      View Customers
+                      View Clients
                     </Link>
                     <Link
                       to="/admin/admins/$adminId"
@@ -256,7 +256,7 @@ export function ManageAdminDetailPage({ adminId }: { adminId: string }) {
     setRoleBusy(true);
     try {
       await setRole({ data: { userId: adminId, role } });
-      setFlash(role === "admin" ? "Admin role kept." : "Admin changed to Customer.");
+      setFlash(role === "admin" ? "Admin role kept." : "Admin changed to Client.");
       if (role === "client") return;
       await reload();
     } catch (caught) {
@@ -285,21 +285,21 @@ export function ManageAdminDetailPage({ adminId }: { adminId: string }) {
               <div><dt className="text-xs text-muted">Email</dt><dd>{admin.email || "—"}</dd></div>
               <div><dt className="text-xs text-muted">Status</dt><dd>{admin.emailVerified ? "Verified" : "Needs verification"}</dd></div>
               <div><dt className="text-xs text-muted">Role</dt><dd>{roleLabel(admin.role)}</dd></div>
-              <div><dt className="text-xs text-muted">Linked Customers</dt><dd>{admin.customerCount}</dd></div>
+              <div><dt className="text-xs text-muted">Linked Clients</dt><dd>{admin.customerCount}</dd></div>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               <Link to="/admin/clients" search={{ admin: admin.userId }} className="inline-flex h-11 items-center rounded-xl bg-primary px-3 text-sm font-medium text-primary-fg">
-                View this Admin’s Customers
+                View this Admin’s Clients
               </Link>
               <button type="button" disabled={roleBusy} onClick={() => void changeRole("client")} className="h-11 rounded-xl border border-border px-3 text-sm">
-                Change role to Customer
+                Change role to Client
               </button>
             </div>
           </section>
 
           <section className="rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-xl">Admin referrer codes</h2>
-            <p className="mt-1 text-sm text-muted">These codes belong to this Admin. Customers enter one of them at registration.</p>
+            <p className="mt-1 text-sm text-muted">These codes belong to this Admin. Clients enter one of them at registration.</p>
             <ul className="mt-3 grid gap-2">
               {admin.referrerCodes.length === 0 && <li className="text-sm text-muted">No Admin referrer code is assigned yet.</li>}
               {admin.referrerCodes.map((code) => (

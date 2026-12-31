@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 
 describe("referrer code ownership", () => {
-  it("keeps Customer views free of a Customer-owned referrer code", () => {
+  it("keeps Client views free of a Client-owned referrer code", () => {
     const files = [
       "src/components/customer-dashboard.tsx",
       "src/components/customer-settings.tsx",

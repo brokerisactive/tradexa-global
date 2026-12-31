@@ -72,7 +72,7 @@ export function CustomerPasswordCard({ clientId }: { clientId: string }) {
         },
       });
       setStatus(next);
-      setFlash("Password updated. The customer was emailed a notice that support changed it.");
+      setFlash("Password updated. The client was emailed a notice that support changed it.");
       setPassword("");
       setConfirm("");
     } catch (caught) {
@@ -196,7 +196,7 @@ export function CustomerPasswordCard({ clientId }: { clientId: string }) {
 
           <div className="mt-4 border-t border-border pt-4">
             <p className="text-sm font-medium">Send password reset email</p>
-            <p className="mt-1 text-sm text-muted">Sends the customer the normal reset link. The email does not include a password.</p>
+            <p className="mt-1 text-sm text-muted">Sends the client the normal reset link. The email does not include a password.</p>
             <button
               type="button"
               disabled={busy || !status.email}

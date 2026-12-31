@@ -43,7 +43,7 @@ import {
 import { asAccountStatus } from "@/lib/account-permissions";
 
 function clientIdOf(viewer: { role: string; clientId: string | null }) {
-  if (viewer.role !== "client" || !viewer.clientId) throw new Error("Customer wallet only.");
+  if (viewer.role !== "client" || !viewer.clientId) throw new Error("Client wallet only.");
   return viewer.clientId;
 }
 
@@ -421,7 +421,7 @@ export const getManagedCustomerFinance = createServerFn({ method: "GET" })
   .validator((data: { clientId: string }) => ({ clientId: String(data?.clientId ?? "").trim() }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
-    if (!data.clientId) throw new Error("Unknown Customer.");
+    if (!data.clientId) throw new Error("Unknown Client.");
     return loadManagedCustomerFinance(viewer, data.clientId);
   });
 

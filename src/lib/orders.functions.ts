@@ -39,7 +39,7 @@ function cleanQty(value: unknown): number {
 
 function cleanClientId(value: unknown): string {
   const id = String(value ?? "").trim();
-  if (!CLIENT_ID.test(id)) throw new Error("Unknown Customer");
+  if (!CLIENT_ID.test(id)) throw new Error("Unknown Client");
   return id;
 }
 
@@ -48,10 +48,10 @@ function cleanName(value: unknown): string {
     .trim()
     .replace(/\s+/g, " ");
   if (name.length < 2 || name.length > 40) {
-    throw new Error("Enter a Customer name, 2–40 characters.");
+    throw new Error("Enter a Client name, 2–40 characters.");
   }
   if (!/^[\p{L}\p{M}][\p{L}\p{M}'.\- ]{0,39}$/u.test(name)) {
-    throw new Error("Use letters in the Customer name.");
+    throw new Error("Use letters in the Client name.");
   }
   return name;
 }

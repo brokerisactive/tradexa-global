@@ -26,9 +26,9 @@ type NavItemDef = {
 
 const ADMIN_NAV: NavItemDef[] = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, match: "exact" },
-  { to: "/admin/clients", label: "My Customers", icon: Users, match: "prefix" },
+  { to: "/admin/clients", label: "My Clients", icon: Users, match: "prefix" },
   { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" },
-  { to: "/admin/activity", label: "Customer Activity", icon: Activity, match: "prefix" },
+  { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" },
   { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" },
   { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" },
   { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" },
@@ -37,9 +37,9 @@ const ADMIN_NAV: NavItemDef[] = [
 const TECHNICIAN_NAV: NavItemDef[] = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, match: "exact" },
   { to: "/admin/admins", label: "Manage Admins", icon: Shield, match: "prefix" },
-  { to: "/admin/clients", label: "Manage Customers", icon: Users, match: "prefix" },
+  { to: "/admin/clients", label: "Manage Clients", icon: Users, match: "prefix" },
   { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" },
-  { to: "/admin/activity", label: "Customer Activity", icon: Activity, match: "prefix" },
+  { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" },
   { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" },
   { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" },
   { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" },
