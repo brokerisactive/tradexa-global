@@ -12,7 +12,7 @@ Paper trading desk with live quotes, demo and real books, and signal-based tradi
 
 - `/` — public FX homepage.
 - `/login` — one sign-in.
-- `/dashboard` — customer landing page after a client signs in.
+- `/dashboard` — client landing page after a client signs in.
 - `/desk` — the trading desk. Staff still land here after sign-in.
 
 ### Google Cloud OAuth
@@ -27,7 +27,7 @@ Production: `https://tradexaglobalfx.com/api/auth/callback/google`
 
 The **Continue with Google** button appears only when both Google env vars are set.
 
-A new Google user is not opened onto the dashboard yet. Google only prefills first name, surname, and email. The customer then completes address, country, phone, referrer code, password, human verification, and email verification. Existing customers who already finished registration, plus Admin and TwinkleTechnician accounts, still sign straight in.
+A new Google user is not opened onto the dashboard yet. Google only prefills first name, surname, and email. The client then completes address, country, phone, referrer code, password, human verification, and email verification. Existing clients who already finished registration, plus Admin and TwinkleTechnician accounts, still sign straight in.
 
 ## Stack
 

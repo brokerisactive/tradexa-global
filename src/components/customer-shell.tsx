@@ -109,14 +109,14 @@ export function CustomerShell({
       </header>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex h-dvh flex-col overflow-y-auto bg-black md:hidden" role="dialog" aria-modal="true" aria-label="Customer menu">
+        <div className="fixed inset-0 z-40 flex h-dvh flex-col overflow-y-auto bg-black md:hidden" role="dialog" aria-modal="true" aria-label="Client menu">
           <div className="flex items-center justify-between gap-3 px-4 py-4">
             <Brand />
             <MenuButton open onClick={() => setMobileOpen(false)} />
           </div>
           <div className="px-4 pb-8">
             <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-5">
-              <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Customer Dashboard</p>
+              <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Client Dashboard</p>
               <h2 className="mt-2 text-[1.85rem] leading-[1.05] font-semibold tracking-tight">
                 Welcome to your account
               </h2>
@@ -158,7 +158,7 @@ export function CustomerShell({
         >
           {railOpen && (
             <p className="mb-3 px-2 text-[11px] tracking-[0.18em] text-white/45 uppercase">
-              {name || "Customer"}
+              {name || "Client"}
             </p>
           )}
           <nav className="grid gap-1">

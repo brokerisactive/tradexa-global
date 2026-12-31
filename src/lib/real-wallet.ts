@@ -13,7 +13,7 @@ export function assertAllowedRealCurrency(currency: string, localCurrency: strin
     .toUpperCase();
   const allowed = allowedRealCurrencies(localCurrency);
   if (!allowed.includes(code)) {
-    throw new Error(`Choose one of this Customer's wallet currencies: ${allowed.join(", ")}.`);
+    throw new Error(`Choose one of this Client's wallet currencies: ${allowed.join(", ")}.`);
   }
   return code;
 }

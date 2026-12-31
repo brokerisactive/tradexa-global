@@ -45,8 +45,8 @@ describe("Demo finance isolation", () => {
     assert.doesNotThrow(() => assertLiveMt5Account(realAccount, "MT5 to MT5 source"));
   });
 
-  it("rejects Demo in customer-to-customer transfer payloads that name a Demo account", () => {
-    assert.throws(() => assertLiveMt5Account(demoAccount, "customer-to-customer transfer"), /customer-to-customer/);
+  it("rejects Demo in client-to-client transfer payloads that name a Demo account", () => {
+    assert.throws(() => assertLiveMt5Account(demoAccount, "client-to-client transfer"), /client-to-client/);
   });
 
   it("rejects Demo auto-transfer after a deposit", () => {

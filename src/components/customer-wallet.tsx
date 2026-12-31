@@ -145,7 +145,7 @@ export function CustomerWallet() {
             <option value="wallet_mt5">Wallet → MT5 trading account</option>
             <option value="mt5_wallet">MT5 → Wallet</option>
             <option value="mt5_mt5">MT5 → MT5</option>
-            <option value="wallet_wallet">Customer wallet → another customer wallet</option>
+            <option value="wallet_wallet">Client wallet → another client wallet</option>
           </select>
           {(transferKind === "wallet_mt5" || transferKind === "mt5_wallet" || transferKind === "mt5_mt5") && (
             <select

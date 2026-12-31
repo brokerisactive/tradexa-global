@@ -339,7 +339,7 @@ export function Desk({
   async function submit() {
     const accountId = clientId ?? book?.selectedId;
     if (!accountId) {
-      setTicketError("Choose a Customer before sending an order.");
+      setTicketError("Choose a Client before sending an order.");
       return;
     }
     if (selectedClient?.status === "restricted") {
@@ -392,7 +392,7 @@ export function Desk({
     event.preventDefault();
     const name = accountName.trim();
     if (name.length < 2) {
-      setAccountError("Enter a Customer name.");
+      setAccountError("Enter a Client name.");
       return;
     }
     setOpening(true);
@@ -638,7 +638,7 @@ export function Desk({
                   Manage Admins
                 </Link>
                 <Link to="/admin/clients" className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm">
-                  Manage Customers
+                  Manage Clients
                 </Link>
                 <Link to="/admin" className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-sm">
                   Overview
@@ -788,17 +788,17 @@ export function Desk({
         <section className="rounded-2xl border border-border bg-surface p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="font-display text-2xl">{staff ? "Customers" : "Your account"}</h2>
+              <h2 className="font-display text-2xl">{staff ? "Clients" : "Your account"}</h2>
               <p className="text-sm text-muted">
                 {staff
-                  ? "Look up a Customer, then restrict, cancel, or leave a care note."
-                  : "This wallet is yours. Other Customers stay on the Admin desk."}
+                  ? "Look up a Client, then restrict, cancel, or leave a care note."
+                  : "This wallet is yours. Other Clients stay on the Admin desk."}
               </p>
             </div>
             {staff && (
               <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto">
                 <label className="sr-only" htmlFor="client-lookup">
-                  Look up a Customer
+                  Look up a Client
                 </label>
                 <input
                   id="client-lookup"
@@ -811,13 +811,13 @@ export function Desk({
                   {technician && (
                     <form onSubmit={(event) => void createAccount(event)} className="flex min-w-0 flex-1 gap-2">
                       <label className="sr-only" htmlFor="client-name">
-                        New Customer name
+                        New Client name
                       </label>
                       <input
                         id="client-name"
                         value={accountName}
                         onChange={(event) => setAccountName(event.target.value)}
-                        placeholder="New Customer name"
+                        placeholder="New Client name"
                         className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface-2 px-3 outline-none placeholder:text-muted focus:border-primary"
                       />
                       <button
@@ -843,7 +843,7 @@ export function Desk({
           </div>
           {accountError && <p className="mt-3 text-sm text-down">{accountError}</p>}
           {!book ? (
-            <p className="mt-3 text-sm text-muted">Loading Customers…</p>
+            <p className="mt-3 text-sm text-muted">Loading Clients…</p>
           ) : (
             <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
               {visibleClients.map((client) => {
@@ -1041,7 +1041,7 @@ export function Desk({
             <p className="mt-1 text-sm text-muted">
               {selectedClient
                 ? `Booking for ${selectedClient.name}. Market fills at the last print. Limits rest until the price crosses.`
-                : "Choose a Customer. Market fills at the last print. Limits rest until the price crosses."}
+                : "Choose a Client. Market fills at the last print. Limits rest until the price crosses."}
             </p>
             {selectedClient?.status === "restricted" && (
               <p className="mt-2 text-sm text-down">
@@ -1184,13 +1184,13 @@ export function Desk({
 
           <div className="min-w-0 rounded-2xl border border-border bg-surface p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <h2 className="font-display text-2xl">Customer orders</h2>
+              <h2 className="font-display text-2xl">Client orders</h2>
               <div className="flex gap-1">
                 {(
                   [
                     ["all", "All"],
                     ["working", "Working"],
-                    ["client", "This Customer"],
+                    ["client", "This Client"],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -1209,7 +1209,7 @@ export function Desk({
             {!book ? (
               <p className="mt-3 text-sm text-muted">Loading orders…</p>
             ) : visibleOrders.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">No Customer orders in this view.</p>
+              <p className="mt-3 text-sm text-muted">No Client orders in this view.</p>
             ) : (
               <ul className="mt-3 max-h-80 divide-y divide-border overflow-auto">
                 {visibleOrders.map((order) => (
@@ -1252,7 +1252,7 @@ export function Desk({
         {staff && selectedClient && (
           <section className="rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-2xl">Care notes</h2>
-            <p className="text-sm text-muted">On {selectedClient.name}. Customers do not see these.</p>
+            <p className="text-sm text-muted">On {selectedClient.name}. Clients do not see these.</p>
             <form onSubmit={(event) => void saveNote(event)} className="mt-3 flex gap-2">
               <label className="sr-only" htmlFor="note-body">
                 Note
@@ -1261,7 +1261,7 @@ export function Desk({
                 id="note-body"
                 value={noteBody}
                 onChange={(event) => setNoteBody(event.target.value)}
-                placeholder="Called the Customer, confirmed the cancel…"
+                placeholder="Called the Client, confirmed the cancel…"
                 className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface-2 px-3 outline-none placeholder:text-muted focus:border-primary"
               />
               <button
@@ -1273,7 +1273,7 @@ export function Desk({
               </button>
             </form>
             {notes.length === 0 ? (
-              <p className="mt-3 text-sm text-muted">No notes on this Customer yet.</p>
+              <p className="mt-3 text-sm text-muted">No notes on this Client yet.</p>
             ) : (
               <ul className="mt-3 divide-y divide-border">
                 {notes.map((note) => (
@@ -1290,7 +1290,7 @@ export function Desk({
         )}
 
         <p className="text-xs text-muted">
-          Delayed public prices. Each order is stored on the server against a Customer account and filled against the last print — nothing is routed to an exchange, and nothing here is advice.
+          Delayed public prices. Each order is stored on the server against a Client account and filled against the last print — nothing is routed to an exchange, and nothing here is advice.
         </p>
       </div>
     </main>

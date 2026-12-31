@@ -5,7 +5,7 @@ export function roleLabel(role: Role | string | null | undefined): string {
   if (role === "technician") return "TwinkleTechnician";
   if (role === "admin") return "Admin";
   if (role === "support") return "Support";
-  return "Customer";
+  return "Client";
 }
 
 export function isDeskManagerRole(role: Role | string | null | undefined): boolean {

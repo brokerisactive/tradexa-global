@@ -27,7 +27,7 @@ export function CustomerTransactions() {
           <h2 className="text-2xl font-semibold">Financial History</h2>
           <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm">
             <option value="">All categories</option>
-            {["Deposit", "Transfer to MT5", "Transfer from MT5", "Withdrawal", "Refund", "Adjustment", "Currency conversion", "Customer wallet transfer"].map((item) => (
+            {["Deposit", "Transfer to MT5", "Transfer from MT5", "Withdrawal", "Refund", "Adjustment", "Currency conversion", "Client wallet transfer"].map((item) => (
               <option key={item}>{item}</option>
             ))}
           </select>

@@ -23,7 +23,7 @@ const SYMBOL = /^[A-Z0-9.^][A-Z0-9.\-=^]{0,15}$/;
 
 function cleanClientId(value: unknown): string {
   const id = String(value ?? "").trim();
-  if (!CLIENT_ID.test(id)) throw new Error("Unknown Customer");
+  if (!CLIENT_ID.test(id)) throw new Error("Unknown Client");
   return id;
 }
 

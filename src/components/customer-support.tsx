@@ -36,7 +36,7 @@ export function CustomerSupport() {
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Support</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Customer assistance</h1>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Client assistance</h1>
         <p className="mt-2 text-sm text-white/60">Tickets go to your Admin and are visible to TwinkleTechnician.</p>
       </section>
       <form onSubmit={(event) => void create(event)} className="grid gap-2 rounded-2xl border border-white/10 bg-[#161616] p-4">

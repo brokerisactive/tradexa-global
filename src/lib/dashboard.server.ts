@@ -49,14 +49,14 @@ function asRole(value: string | null | undefined): Role | null {
 
 export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDashboard> {
   if (viewer.role !== "client" || !viewer.clientId) {
-    throw new Error("Customer dashboard is for Customer accounts.");
+    throw new Error("Client dashboard is for Client accounts.");
   }
 
   const sql = await getSql();
   const demoBook = await loadBook(null, viewer, "demo");
   const realBook = await loadBook(null, viewer, "real");
   const client = demoBook.clients.find((row) => row.id === viewer.clientId) ?? demoBook.clients[0];
-  if (!client) throw new Error("No Customer account is linked to this login.");
+  if (!client) throw new Error("No Client account is linked to this login.");
 
   const userRows = await sql<{
     emailVerified: boolean | null;

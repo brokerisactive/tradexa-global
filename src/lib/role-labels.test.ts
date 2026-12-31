@@ -4,7 +4,7 @@ import { isDeskManagerRole, roleLabel } from "./role-labels.ts";
 
 describe("roleLabel", () => {
   it("standardizes the three live roles", () => {
-    assert.equal(roleLabel("client"), "Customer");
+    assert.equal(roleLabel("client"), "Client");
     assert.equal(roleLabel("admin"), "Admin");
     assert.equal(roleLabel("technician"), "TwinkleTechnician");
   });

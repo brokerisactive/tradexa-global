@@ -14,7 +14,7 @@ const CLIENT_ID = /^[a-z0-9-]{2,40}$/i;
 
 function cleanClientId(value: unknown): string {
   const id = String(value ?? "").trim();
-  if (!CLIENT_ID.test(id)) throw new Error("Unknown Customer");
+  if (!CLIENT_ID.test(id)) throw new Error("Unknown Client");
   return id;
 }
 

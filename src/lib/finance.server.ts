@@ -18,6 +18,7 @@ import {
 } from "@/lib/demo-isolation";
 import { assertAllowedRealCurrency, assertMatchingTransferCurrency } from "@/lib/real-wallet";
 import type { Viewer } from "@/lib/orders.types";
+import { displayClientLedgerText } from "@/lib/client-balances";
 
 export type WalletBalance = { currency: string; available: number; locked: number };
 export type LedgerRow = {
@@ -199,8 +200,14 @@ export async function listWallet(clientId: string) {
 
 export async function listLedger(clientId: string, category?: string | null) {
   const sql = await getSql();
+  const categoryAliases =
+    category === "Client wallet transfer" || category === "Customer wallet transfer"
+      ? ["Client wallet transfer", "Customer wallet transfer"]
+      : category
+        ? [category]
+        : [];
   const rows = category
-    ? await sql<{
+    ? await sql.query<{
         id: string;
         ref: string;
         category: string;
@@ -210,16 +217,19 @@ export async function listLedger(clientId: string, category?: string | null) {
         counterparty: string | null;
         note: string | null;
         created_at: Date | string;
-      }>`
+      }>(
+        `
         select id, ref, category, currency, amount, status, counterparty, note, created_at
         from ledger_entries
-        where client_id = ${clientId} and category = ${category}
+        where client_id = $1 and (category = $2 or category = $3)
           and (
             mt5_account_id is null
-            or mt5_account_id not in (select id from mt5_accounts where client_id = ${clientId} and kind = 'demo')
+            or mt5_account_id not in (select id from mt5_accounts where client_id = $1 and kind = 'demo')
           )
         order by created_at desc limit 80
-      `
+      `,
+        [clientId, categoryAliases[0] ?? category, categoryAliases[1] ?? categoryAliases[0] ?? category],
+      )
     : await sql<{
         id: string;
         ref: string;
@@ -243,12 +253,12 @@ export async function listLedger(clientId: string, category?: string | null) {
   return rows.map((row) => ({
     id: row.id,
     ref: row.ref,
-    category: row.category,
+    category: displayClientLedgerText(row.category) ?? row.category,
     currency: row.currency,
     amount: num(row.amount),
     status: row.status,
     counterparty: row.counterparty,
-    note: row.note,
+    note: displayClientLedgerText(row.note),
     createdAt: stamp(row.created_at),
   }));
 }
@@ -585,12 +595,12 @@ export async function transferToCustomer(input: {
   const gate = await loadClientGate(input.clientId);
   assertFinancialAction("transfer", gate.verification, gate.account);
   const recipient = await findRecipient(input.recipient);
-  if (!recipient) throw new Error("No customer matched that email or username.");
-  if (recipient.client_id === input.clientId) throw new Error("Choose another customer's wallet.");
+  if (!recipient) throw new Error("No client matched that email or username.");
+  if (recipient.client_id === input.clientId) throw new Error("Choose another client's wallet.");
   if (input.sourceAccountId) {
     const source = await getMt5Adapter().getAccount(input.sourceAccountId);
     if (!source || source.clientId !== input.clientId) throw new Error("Choose one of your MT5 accounts.");
-    assertLiveMt5Account(source, "customer-to-customer transfer");
+    assertLiveMt5Account(source, "client-to-client transfer");
   }
   await ensureFinance(recipient.client_id);
   const local = await allowedCurrenciesFor(input.clientId);
@@ -603,22 +613,22 @@ export async function transferToCustomer(input: {
     const ref = makeLedgerRef();
     await writeLedger({
       clientId: input.clientId,
-      category: "Customer wallet transfer",
+      category: "Client wallet transfer",
       currency: input.currency.toUpperCase(),
       amount: -input.amount,
       counterparty: recipient.email ?? recipient.username,
       idempotencyKey: input.idempotencyKey,
       ref: `${ref}-OUT`,
-      note: "Customer-to-customer wallet transfer",
+      note: "Client-to-client wallet transfer",
     });
     await writeLedger({
       clientId: recipient.client_id,
-      category: "Customer wallet transfer",
+      category: "Client wallet transfer",
       currency: input.currency.toUpperCase(),
       amount: input.amount,
       counterparty: input.clientId,
       ref: `${ref}-IN`,
-      note: "Customer-to-customer wallet transfer",
+      note: "Client-to-client wallet transfer",
     });
     const result = { ref, status: "completed" };
     await saveIntent(input.idempotencyKey, input.clientId, "wallet_to_wallet", "completed", input, result);
@@ -1210,7 +1220,7 @@ async function assertStaffScope(actor: Viewer, clientId: string) {
     `,
     [clientId, actor.userId],
   );
-  if (!rows[0]) throw new Error("You can only manage Customers who used your Admin referrer code.");
+  if (!rows[0]) throw new Error("You can only manage Clients who used your Admin referrer code.");
 }
 
 export async function listTradingHistory(clientId: string) {

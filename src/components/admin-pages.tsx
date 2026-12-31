@@ -35,27 +35,38 @@ import {
 import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
 import { CustomerPasswordCard } from "@/components/customer-password-card";
+import {
+  ClientBalanceColumns,
+  ClientBalanceDetail,
+  CurrencyTotalsSummary,
+  RefreshBalancesButton,
+} from "@/components/admin-client-balances";
+import { sumRealMt5ByCurrency, sumWalletBalancesByCurrency } from "@/lib/client-balances";
 
 function messageOf(error: unknown) {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
-}
-
-function formatBalances(customer: ReferredClient) {
-  if (customer.walletBalances.length === 0) return "Wallet opens on first finance view";
-  return customer.walletBalances
-    .map((row) => `${row.currency} ${row.available.toFixed(2)}`)
-    .join(" · ");
 }
 
 export function AdminOverviewPage() {
   const [data, setData] = useState<AdminOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function load() {
+    setRefreshing(true);
+    try {
+      setData(await getAdminHome());
+      setError(null);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   useEffect(() => {
-    void getAdminHome()
-      .then(setData)
-      .catch((caught) => setError(messageOf(caught)));
+    void load();
   }, []);
 
   async function copy(code: string) {
@@ -78,21 +89,40 @@ export function AdminOverviewPage() {
       <p className="text-sm text-muted">
         Signed in as {data.name}.{" "}
         {technician
-          ? "Manage Admins and Customers in separate workspaces. Admins own referrer codes; Customers only use an Admin code at registration."
-          : "Customers who register with your Admin referrer code appear under My Customers."}
+          ? "Manage Admins and Clients in separate workspaces. Admins own referrer codes; Clients only use an Admin code at registration."
+          : "Clients who register with your Admin referrer code appear under My Clients."}
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Customers" value={String(data.clientCount)} />
-        <StatCard
-          label="Real wallet total"
-          value={<WalletAmount amount={data.realTotal} kind="real" />}
-        />
-        <StatCard
-          label="Demo wallet total"
-          value={<WalletAmount amount={data.demoTotal} kind="demo" />}
-        />
-        <StatCard label="Open signals" value={String(data.openSignals)} />
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <StatCard label="Clients" value={String(data.clientCount)} />
+          <StatCard
+            label="Demo total"
+            value={<WalletAmount amount={data.demoTotal} kind="demo" />}
+          />
+          <StatCard label="Open signals" value={String(data.openSignals)} />
+        </div>
+        <RefreshBalancesButton busy={refreshing} onRefresh={() => void load()} />
       </div>
+      <div className="mt-4">
+        <CurrencyTotalsSummary
+          title={technician ? "Real holdings across all Clients" : "Real holdings across My Clients"}
+          walletTotals={data.realWalletTotals}
+          mt5Totals={data.realMt5Totals}
+        />
+      </div>
+      {technician && data.adminBalanceTotals.length > 0 && (
+        <section className="mt-4 grid gap-3">
+          <h2 className="font-display text-xl">Per-Admin Real totals</h2>
+          {data.adminBalanceTotals.map((row) => (
+            <CurrencyTotalsSummary
+              key={row.adminUserId ?? "unreferred"}
+              title={`${row.adminName} · ${row.clientCount} Client${row.clientCount === 1 ? "" : "s"}`}
+              walletTotals={row.walletTotals}
+              mt5Totals={row.mt5Totals}
+            />
+          ))}
+        </section>
+      )}
 
       {!technician && (
         <section className="mt-5 rounded-2xl border border-border bg-surface p-4">
@@ -122,14 +152,14 @@ export function AdminOverviewPage() {
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-border bg-surface p-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl">Recent Customers</h2>
+            <h2 className="font-display text-xl">Recent Clients</h2>
             <Link to="/admin/clients" className="text-sm text-primary">
               View all
             </Link>
           </div>
           {data.recentClients.length === 0 ? (
             <p className="mt-3 text-sm text-muted">
-              {technician ? "No Customers yet." : "No Customer has registered with your Admin referrer code yet."}
+              {technician ? "No Clients yet." : "No Client has registered with your Admin referrer code yet."}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-border">
@@ -140,7 +170,20 @@ export function AdminOverviewPage() {
                       <span className="block font-medium">{client.name}</span>
                       <span className="text-xs text-muted">{client.email || client.code}</span>
                     </span>
-                    <WalletAmount amount={client.realCash} kind="real" className="text-sm" />
+                    <span className="grid gap-0.5 text-right text-sm">
+                      {client.walletBalances.length === 0 ? (
+                        "—"
+                      ) : (
+                        client.walletBalances.map((row) => (
+                          <WalletAmount
+                            key={row.currency}
+                            amount={row.available}
+                            kind="real"
+                            currency={row.currency}
+                          />
+                        ))
+                      )}
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -165,7 +208,7 @@ export function AdminOverviewPage() {
           </Link>
         )}
         <Link to="/admin/clients" className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg">
-          {technician ? "Manage Customers" : "My Customers"}
+          {technician ? "Manage Clients" : "My Clients"}
         </Link>
         <Link to="/admin/signals" className="inline-flex h-11 items-center rounded-xl border border-border px-4 text-sm">
           Generate Signal
@@ -185,13 +228,24 @@ export function AdminClientsPage({ adminFilter }: { adminFilter?: string }) {
   const [directory, setDirectory] = useState<TechnicianDirectory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const filter = parseCustomerAdminFilter(adminFilter);
+
+  async function load() {
+    setRefreshing(true);
+    try {
+      setClients(await getReferredClientList());
+      setError(null);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   useEffect(() => {
     void getViewer().then(setViewer).catch(() => setViewer(null));
-    void getReferredClientList()
-      .then(setClients)
-      .catch((caught) => setError(messageOf(caught)));
+    void load();
   }, []);
 
   useEffect(() => {
@@ -216,23 +270,30 @@ export function AdminClientsPage({ adminFilter }: { adminFilter?: string }) {
 
   return (
     <PageFrame
-      title={technician ? "Manage Customers" : "My Customers"}
+      title={technician ? "Manage Clients" : "My Clients"}
       kicker={
         technician
           ? filter === "all"
-            ? "All Customers"
+            ? "All Clients"
             : filter === "unreferred"
-              ? "Unreferred Customers"
-              : "Customers for one Admin"
-          : "Referred Customers"
+              ? "Unreferred Clients"
+              : "Clients for one Admin"
+          : "Referred Clients"
       }
     >
       <p className="text-sm text-muted">
         {technician
-          ? "View every Customer, the Admin they registered under, and that Admin’s referrer code. Customers do not own referrer codes."
-          : "Open a Customer to manage wallets, verification, deposits, and withdrawals. You only see Customers who registered with your Admin referrer code."}
+          ? "View every Client, the Admin they registered under, and that Admin’s referrer code. Clients do not own referrer codes."
+          : "Open a Client to manage wallets, verification, deposits, and withdrawals. You only see Clients who registered with your Admin referrer code."}
       </p>
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+      <div className="mt-4">
+        <CurrencyTotalsSummary
+          title={technician ? "Real wallet holdings across all Clients" : "Real wallet holdings across My Clients"}
+          walletTotals={sumWalletBalancesByCurrency(visible)}
+          mt5Totals={sumRealMt5ByCurrency(visible)}
+        />
+      </div>
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -247,10 +308,10 @@ export function AdminClientsPage({ adminFilter }: { adminFilter?: string }) {
               void navigate({ to: "/admin/clients", search: next === "all" ? {} : { admin: next } });
             }}
             className="h-11 rounded-xl border border-border bg-surface px-3 text-sm"
-            aria-label="Filter Customers by Admin"
+            aria-label="Filter Clients by Admin"
           >
-            <option value="all">All Customers</option>
-            <option value="unreferred">Unreferred Customers</option>
+            <option value="all">All Clients</option>
+            <option value="unreferred">Unreferred Clients</option>
             {(directory?.admins ?? []).map((admin) => (
               <option key={admin.userId} value={admin.userId}>
                 {admin.name} · {admin.referrerCodes.join(", ") || "no code"}
@@ -258,12 +319,13 @@ export function AdminClientsPage({ adminFilter }: { adminFilter?: string }) {
             ))}
           </select>
         )}
+        <RefreshBalancesButton busy={refreshing} onRefresh={() => void load()} />
       </div>
       {error && <p className="mt-3 text-sm text-down">{error}</p>}
       {!clients ? (
-        <p className="mt-4 text-sm text-muted">Loading Customers…</p>
+        <p className="mt-4 text-sm text-muted">Loading Clients…</p>
       ) : visible.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">{query || filter !== "all" ? "No matching Customers." : "No Customers have used your Admin referrer code yet."}</p>
+        <p className="mt-4 text-sm text-muted">{query || filter !== "all" ? "No matching Clients." : "No Clients have used your Admin referrer code yet."}</p>
       ) : (
         <ul className="mt-4 grid gap-2">
           {visible.map((client) => (
@@ -271,7 +333,7 @@ export function AdminClientsPage({ adminFilter }: { adminFilter?: string }) {
               <Link
                 to="/admin/clients/$clientId"
                 params={{ clientId: client.id }}
-                className="flex flex-col gap-2 rounded-2xl border border-border bg-surface px-4 py-3 hover:bg-surface-2 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl border border-border bg-surface px-4 py-3 hover:bg-surface-2"
               >
                 <span>
                   <span className="block font-medium">{client.name}</span>
@@ -284,13 +346,9 @@ export function AdminClientsPage({ adminFilter }: { adminFilter?: string }) {
                     {client.referrerCode ? ` · Admin referrer ${client.referrerCode}` : ""}
                     {` · ${verificationLabel(client.verificationStatus)} · ${accountStatusLabel(client.accountStatus)}`}
                   </span>
-                  <span className="mt-1 block text-xs text-muted">{formatBalances(client)}</span>
                 </span>
-                <span className="text-sm tabular-nums">
-                  Real <WalletAmount amount={client.realCash} kind="real" />
-                  <span className="text-muted"> · Demo <WalletAmount amount={client.demoCash} kind="demo" /></span>
-                  <span className="block text-xs text-muted sm:text-right">Joined {when(client.createdAt)}</span>
-                </span>
+                <ClientBalanceColumns client={client} />
+                <span className="text-xs text-muted">Joined {when(client.createdAt)}</span>
               </Link>
             </li>
           ))}
@@ -318,12 +376,19 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [thread, setThread] = useState<Array<{ id: string; author_name: string; body: string }>>([]);
+  const [refreshing, setRefreshing] = useState(false);
 
   async function load() {
-    const next = await getReferredClientDetail({ data: { clientId } });
-    setClient(next.client);
-    setLedger(next.ledger);
-    setFinance(await getManagedCustomerFinance({ data: { clientId } }));
+    setRefreshing(true);
+    try {
+      const next = await getReferredClientDetail({ data: { clientId } });
+      setClient(next.client);
+      setLedger(next.ledger);
+      setFinance(await getManagedCustomerFinance({ data: { clientId } }));
+      setError(null);
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   useEffect(() => {
@@ -356,24 +421,28 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
   const technician = viewer?.role === "technician";
 
   return (
-    <PageFrame title={client?.name ?? "Customer"} kicker={technician ? "Manage Customers" : "My Customers"}>
-      <Link to="/admin/clients" className="text-sm text-primary">
-        ← Back to {technician ? "Manage Customers" : "My Customers"}
-      </Link>
+    <PageFrame title={client?.name ?? "Client"} kicker={technician ? "Manage Clients" : "My Clients"}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link to="/admin/clients" className="text-sm text-primary">
+          ← Back to {technician ? "Manage Clients" : "My Clients"}
+        </Link>
+        <RefreshBalancesButton busy={refreshing} onRefresh={() => void load().catch((caught) => setError(messageOf(caught)))} />
+      </div>
       {error && <p className="mt-3 text-sm text-down">{error}</p>}
       {flash && <p className="mt-3 text-sm text-up">{flash}</p>}
       {!client ? (
-        <p className="mt-4 text-sm text-muted">Loading Customer…</p>
+        <p className="mt-4 text-sm text-muted">Loading Client…</p>
       ) : (
         <>
+          <ClientBalanceDetail client={client} />
           <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Real wallet" value={<WalletAmount amount={client.realCash} kind="real" />} />
-            <StatCard label="Demo wallet" value={<WalletAmount amount={client.demoCash} kind="demo" />} />
             <StatCard label="Account" value={client.code} />
             <StatCard label="Account status" value={accountStatusLabel(client.accountStatus)} />
+            <StatCard label="Linked Admin" value={client.adminName || "Unreferred"} />
+            <StatCard label="Admin referrer" value={client.referrerCode || "—"} />
           </dl>
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
-            <h2 className="font-display text-xl">Customer details</h2>
+            <h2 className="font-display text-xl">Client details</h2>
             <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
               <Detail label="Email" value={client.email || "—"} />
               <Detail label="Username" value={client.username ? `@${client.username}` : "—"} />
@@ -422,7 +491,7 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-xl">Manage Real wallet</h2>
-            <p className="mt-1 text-sm text-muted">Credit, debit, or set this Customer’s Real balance in one of their wallet currencies. The wallet cannot go below zero.</p>
+            <p className="mt-1 text-sm text-muted">Credit, debit, or set this Client’s Real balance in one of their wallet currencies. The wallet cannot go below zero.</p>
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">
               {(finance?.wallet.balances ?? client.walletBalances).map((row) => (
                 <li key={`manage-${row.currency}`} className="rounded-xl border border-border px-3 py-2 text-sm">
@@ -674,7 +743,7 @@ export function AdminSignalsPage() {
 
   return (
     <PageFrame title="Generate Signal" kicker="Desk signals">
-      <p className="text-sm text-muted">Post a buy or sell signal. Customers can follow it on the demo or real wallet from the trading desk.</p>
+      <p className="text-sm text-muted">Post a buy or sell signal. Clients can follow it on the demo or real wallet from the trading desk.</p>
       <form onSubmit={(event) => void publish(event)} className="mt-4 grid gap-2 rounded-2xl border border-border bg-surface p-4 sm:grid-cols-[1fr_auto_1fr_auto]">
         <input
           value={symbol}
@@ -792,7 +861,7 @@ export function AdminSettingsPage() {
           ) : (
             <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
               <h2 className="font-display text-xl">Your Admin referrer codes</h2>
-              <p className="mt-1 text-sm text-muted">Customers must enter one of these Admin codes when they register. Only those Customers appear in My Customers. Customers do not receive a referrer code of their own.</p>
+              <p className="mt-1 text-sm text-muted">Clients must enter one of these Admin codes when they register. Only those Clients appear in My Clients. Clients do not receive a referrer code of their own.</p>
               {profile.referrerCodes.length === 0 ? (
                 <p className="mt-3 text-sm text-muted">No Admin referrer code is assigned yet.</p>
               ) : (
@@ -848,11 +917,11 @@ export function AdminActivityPage() {
   }, []);
 
   return (
-    <PageFrame title="Customer Activity" kicker="Wallet ledger">
+    <PageFrame title="Client Activity" kicker="Wallet ledger">
       <p className="text-sm text-muted">
         {viewer?.role === "technician"
-          ? "Deposits and Real wallet adjustments for every Customer."
-          : "Deposits and Real wallet adjustments for Customers who used your Admin referrer code."}
+          ? "Deposits and Real wallet adjustments for every Client."
+          : "Deposits and Real wallet adjustments for Clients who used your Admin referrer code."}
       </p>
       {error && <p className="mt-3 text-sm text-down">{error}</p>}
       {!rows ? <p className="mt-4 text-sm text-muted">Loading activity…</p> : <LedgerList rows={rows} empty="No wallet activity yet." linked />}

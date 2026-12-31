@@ -54,13 +54,13 @@ async function loadCustomerAccount(sql: Sql, clientId: string): Promise<Customer
     where c.id = ${clientId}
   `;
   const row = rows[0];
-  if (!row?.user_id) throw new Error("Unknown Customer.");
-  if (isStaffRole(row.staff_role)) throw new Error("Passwords can only be managed for Customers.");
+  if (!row?.user_id) throw new Error("Unknown Client.");
+  if (isStaffRole(row.staff_role)) throw new Error("Passwords can only be managed for Clients.");
   return {
     clientId: row.client_id,
     userId: row.user_id,
     email: (row.email ?? "").trim(),
-    name: (row.name ?? "Customer").trim() || "Customer",
+    name: (row.name ?? "Client").trim() || "Client",
   };
 }
 
@@ -125,7 +125,7 @@ export async function listPasswordHistory(sql: Sql, customerUserId: string, limi
   `;
   return rows.map((row) => ({
     id: row.id,
-    actorName: row.actor_name?.trim() || "Support",
+    actorName: row.actor_name?.trim() === "Customer" ? "Client" : row.actor_name?.trim() || "Support",
     action: row.action,
     createdAt: stamp(row.created_at) ?? "",
   }));
@@ -188,7 +188,7 @@ export async function setCustomerPassword(
   const db = await resolveSql(sql);
   await assertRateLimit(db, viewer.userId);
   const customer = await loadCustomerAccount(db, input.clientId);
-  if (!customer.email) throw new Error("This Customer has no email address.");
+  if (!customer.email) throw new Error("This Client has no email address.");
 
   const passwordHash = await hashPassword(input.password);
   const existing = await db<{ id: string }>`
@@ -256,7 +256,7 @@ export async function sendCustomerPasswordReset(
   const db = await resolveSql(sql);
   await assertRateLimit(db, viewer.userId);
   const customer = await loadCustomerAccount(db, clientId);
-  if (!customer.email) throw new Error("This Customer has no email address.");
+  if (!customer.email) throw new Error("This Client has no email address.");
 
   const { auth } = await import("@/lib/auth/server");
   const { getRequest } = await import("@tanstack/react-start/server");
@@ -328,7 +328,7 @@ export async function completeRequiredPasswordChange(
   const client = await db<{ id: string }>`select id from clients where user_id = ${userId} limit 1`;
   await writeAudit(db, {
     actorUserId: userId,
-    actorName: "Customer",
+    actorName: "Client",
     customerUserId: userId,
     clientId: client[0]?.id ?? "",
     action: "customer_changed_password",
