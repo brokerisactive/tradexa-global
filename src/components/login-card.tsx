@@ -15,6 +15,7 @@ import type { OnboardingStatus } from "@/lib/auth/onboarding";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 import { AFTER_AUTH_PATH } from "@/lib/post-login";
 import { COUNTRY_OPTIONS, findCountry } from "@/lib/currency";
+import { applyCountrySelection, applyDialInput } from "@/lib/country-phone";
 import { ReferrerCodeInput } from "@/components/referrer-code-input";
 import { PhoneCountryCodeInput } from "@/components/phone-country-code-input";
 import { normalizeReferrerCode } from "@/lib/referrer-code";
@@ -513,11 +514,10 @@ export function LoginCard({
     <select
       value={country}
       onChange={(e) => {
-        const next = e.target.value;
-        setCountry(next);
-        const match = findCountry(next);
-        if (match) {
-          setPhoneCountryCode(match.dial);
+        const next = applyCountrySelection(e.target.value);
+        setCountry(next.country);
+        if (next.dial) {
+          setPhoneCountryCode(next.dial);
           setPhoneCodeError(null);
         }
       }}
@@ -540,8 +540,10 @@ export function LoginCard({
         value={phoneCountryCode}
         invalid={Boolean(phoneCodeError)}
         onChange={(digits) => {
-          setPhoneCountryCode(digits);
-          setPhoneCodeError(dialCodeFieldError(digits));
+          const next = applyDialInput(digits, country);
+          setPhoneCountryCode(next.dial);
+          setPhoneCodeError(dialCodeFieldError(next.dial));
+          if (next.changedCountry) setCountry(next.country);
         }}
       />
       {phoneCodeError && <p className="text-sm text-down">{phoneCodeError}</p>}

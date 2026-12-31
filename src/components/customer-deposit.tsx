@@ -3,13 +3,15 @@ import {
   getClientDepositRequest,
   getDepositHome,
   getInboxNotifications,
+  getOwnCurrencyPaymentDetails,
   startDeposit,
   uploadDepositProof,
 } from "@/lib/finance.functions";
+import { paymentDetailsAvailableMessage, paymentDetailsUpdatedMessage } from "@/lib/deposit-flow";
 import { formatMoney } from "@/lib/currency";
 import {
-  DEPOSIT_READY_MESSAGE,
   DEPOSIT_WAITING_MESSAGE,
+  depositReadyMessage,
   formatCountdown,
   remainingMs,
 } from "@/lib/deposit-flow";
@@ -44,14 +46,32 @@ function DepositPanel({
 }) {
   const countdown = useCountdown(deposit.expiresAt, deposit.serverNow);
   const [note, setNote] = useState<string | null>(null);
+  const [detailsNotice, setDetailsNotice] = useState<"available" | "updated" | null>(null);
+
+  useEffect(() => {
+    setDetailsNotice(null);
+  }, [deposit.id]);
 
   useEffect(() => {
     if (deposit.status !== "awaiting_payment_details" && deposit.status !== "awaiting_payment") return;
     const timer = window.setInterval(() => {
-      void getClientDepositRequest({ data: { depositId: deposit.id } }).then(onRefresh).catch(() => undefined);
-    }, 5000);
+      void getClientDepositRequest({ data: { depositId: deposit.id } })
+        .then((next) => {
+          if (deposit.status === "awaiting_payment_details" && next.status === "awaiting_payment") {
+            setDetailsNotice("available");
+          } else if (
+            next.status === "awaiting_payment" &&
+            next.paymentDetails &&
+            next.paymentDetails !== deposit.paymentDetails
+          ) {
+            setDetailsNotice("updated");
+          }
+          onRefresh(next);
+        })
+        .catch(() => undefined);
+    }, 15000);
     return () => window.clearInterval(timer);
-  }, [deposit.id, deposit.status, onRefresh]);
+  }, [deposit.id, deposit.status, deposit.paymentDetails, onRefresh]);
 
   async function onFile(file: File | undefined) {
     if (!file) return;
@@ -89,7 +109,13 @@ function DepositPanel({
 
       {deposit.status === "awaiting_payment" && (
         <>
-          <p className="mt-3 text-white/80">{DEPOSIT_READY_MESSAGE}</p>
+          {detailsNotice === "available" && (
+            <p className="mt-3 text-white/80">{paymentDetailsAvailableMessage(deposit.currency)}</p>
+          )}
+          {detailsNotice === "updated" && (
+            <p className="mt-3 text-white/80">{paymentDetailsUpdatedMessage(deposit.currency)}</p>
+          )}
+          <p className="mt-3 text-white/80">{depositReadyMessage(deposit.paymentWindowHours ?? 2)}</p>
           {countdown && (
             <p className="mt-3 font-display text-3xl tabular-nums" aria-live="polite">
               {countdown}
@@ -140,6 +166,7 @@ export function CustomerDeposit() {
   const [note, setNote] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(true);
   const [inbox, setInbox] = useState<Awaited<ReturnType<typeof getInboxNotifications>> | null>(null);
+  const [currencyDetails, setCurrencyDetails] = useState<Awaited<ReturnType<typeof getOwnCurrencyPaymentDetails>> | null>(null);
 
   async function reload(selectId?: string) {
     const next = await getDepositHome();
@@ -165,6 +192,12 @@ export function CustomerDeposit() {
     });
   }, []);
 
+  useEffect(() => {
+    void getOwnCurrencyPaymentDetails({ data: { currency } })
+      .then(setCurrencyDetails)
+      .catch(() => setCurrencyDetails(null));
+  }, [currency]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setNote(null);
@@ -188,7 +221,7 @@ export function CustomerDeposit() {
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Deposit Funds</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Deposit to your Real wallet</h1>
         <p className="mt-2 text-sm text-white/60">
-          Deposits credit the Real wallet only. Demo cannot be funded from a deposit.
+          Deposits credit the Real wallet only.
         </p>
       </section>
 
@@ -229,6 +262,16 @@ export function CustomerDeposit() {
               ))}
             </select>
           </label>
+          {currencyDetails ? (
+            <div className="rounded-xl border border-white/10 p-3 text-sm">
+              <p className="font-medium">{currencyDetails.label}</p>
+              <p className="mt-1 whitespace-pre-wrap text-white/70">{currencyDetails.details}</p>
+            </div>
+          ) : (
+            <p className="text-sm text-white/60">
+              No payment details are saved for {currency} yet. After you create the request, the desk will add them.
+            </p>
+          )}
           <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">
             Create deposit request
           </button>
@@ -247,6 +290,19 @@ export function CustomerDeposit() {
             setShowForm(true);
           }}
         />
+      )}
+
+      {active && !showForm && (
+        <button
+          type="button"
+          className="h-11 rounded-xl border border-white/15 px-4 text-sm"
+          onClick={() => {
+            setActive(null);
+            setShowForm(true);
+          }}
+        >
+          Create another deposit request
+        </button>
       )}
 
       <section className="rounded-2xl border border-white/10 bg-[#161616] p-4">

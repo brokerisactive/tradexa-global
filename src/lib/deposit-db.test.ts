@@ -33,7 +33,7 @@ async function openTestDb() {
 }
 
 describe("deposit schema and server rules", () => {
-  it("seeds Bank transfer and Agent / Cash and stores the 2-hour window columns", async () => {
+  it("seeds Bank transfer and Agent / Cash and stores the payment window columns", async () => {
     const { sql } = await openTestDb();
     const methods = await sql<{ name: string }>`select name from payment_methods order by sort_order`;
     assert.deepEqual(

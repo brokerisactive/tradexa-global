@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { createTradingAccount, getWalletHome, resetCustomerDemoBalance } from "@/lib/finance.functions";
+import { createTradingAccount, getWalletHome } from "@/lib/finance.functions";
 import { WalletAmount } from "@/components/wallet-amount";
-import { walletBookKind } from "@/lib/wallet-amount";
+import { clientFacingTradingAccounts } from "@/lib/demo-isolation";
 
 export function CustomerAccounts() {
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getWalletHome>>["accounts"]>([]);
@@ -14,7 +14,7 @@ export function CustomerAccounts() {
 
   async function reload() {
     const home = await getWalletHome();
-    setAccounts(home.accounts);
+    setAccounts(clientFacingTradingAccounts(home.accounts));
     setCurrencies(home.wallet.balances.map((row) => row.currency));
   }
 
@@ -25,7 +25,8 @@ export function CustomerAccounts() {
   async function create(event: FormEvent) {
     event.preventDefault();
     try {
-      setAccounts(await createTradingAccount({ data: { kind, leverage: Number(leverage), currency } }));
+      const next = await createTradingAccount({ data: { kind, leverage: Number(leverage), currency } });
+      setAccounts(clientFacingTradingAccounts(next));
       setNote("Trading account created.");
     } catch (caught) {
       setNote(caught instanceof Error ? caught.message : "Could not create the account.");
@@ -37,36 +38,21 @@ export function CustomerAccounts() {
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Trading Accounts</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">MT5 trading accounts</h1>
-        <p className="mt-2 text-sm text-white/60">Real and Standard accounts fund from My Wallet. Demo accounts are system-funded with $100,000 virtual cash and stay separate from the Real wallet.</p>
+        <p className="mt-2 text-sm text-white/60">Real and Standard accounts fund from My Wallet.</p>
       </section>
       <div className="grid gap-3 lg:grid-cols-2">
         {accounts.map((account) => (
           <article key={account.id} className="rounded-2xl border border-white/10 bg-[#161616] p-4">
             <p className="text-xs tracking-[0.16em] text-white/50 uppercase">{account.kind} · {account.login}</p>
             <p className="mt-2 text-2xl font-semibold tabular-nums">
-              <WalletAmount amount={account.balance} kind={walletBookKind(account.kind)} currency={account.currency} />
+              <WalletAmount amount={account.balance} kind="real" currency={account.currency} />
             </p>
             <p className="mt-1 text-xs text-white/50">
-              Equity <WalletAmount amount={account.equity} kind={walletBookKind(account.kind)} currency={account.currency} /> · 1:{account.leverage}
+              Equity <WalletAmount amount={account.equity} kind="real" currency={account.currency} /> · 1:{account.leverage}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
-              {account.kind === "demo" ? (
-                <button
-                  type="button"
-                  className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black"
-                  onClick={() => {
-                    void resetCustomerDemoBalance()
-                      .then(() => reload())
-                      .then(() => setNote("Demo balance restored to the system starting amount."))
-                      .catch((caught) => setNote(caught instanceof Error ? caught.message : "Could not reset Demo."));
-                  }}
-                >
-                  Reset demo balance
-                </button>
-              ) : (
-                <Link to="/dashboard/wallet" className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black">Fund from wallet</Link>
-              )}
-              <Link to="/desk" search={{ wallet: account.kind === "demo" ? "demo" : "real" }} className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm">
+              <Link to="/dashboard/wallet" className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black">Fund from wallet</Link>
+              <Link to="/desk" search={{ wallet: "real" }} className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm">
                 Open Trading Desk
               </Link>
             </div>
@@ -76,7 +62,6 @@ export function CustomerAccounts() {
       <form onSubmit={(event) => void create(event)} className="grid gap-2 rounded-2xl border border-white/10 bg-[#161616] p-4 sm:grid-cols-4">
         <select value={kind} onChange={(e) => setKind(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
           <option value="real">Real</option>
-          <option value="demo">Demo</option>
           <option value="standard">Standard</option>
         </select>
         <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
