@@ -307,9 +307,10 @@ export const getAdminFinance = createServerFn({ method: "GET" })
         paymentMethodName: text(row.paymentMethodName),
         paymentLabel: text(row.paymentLabel),
         paymentDetails: text(row.paymentDetails),
+        paymentWindowHours: row.paymentWindowHours == null ? null : num(row.paymentWindowHours),
         expiresAt: text(row.expiresAt),
         proof_name: text(row.proofName),
-        proof_data: text(row.proofData),
+        proof_url: text(row.proofUrl),
         decisionNote: text(row.decisionNote),
       })),
       methods: await listPaymentMethods(true),
@@ -518,17 +519,65 @@ export const saveManagedPaymentMethod = createServerFn({ method: "POST" })
 
 export const saveManagedClientPaymentDetails = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { clientId: string; currency?: string | null; methodId?: string | null; label: string; details: string }) => ({
+  .validator((data: {
+    clientId: string;
+    currency: string;
+    methodId?: string | null;
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    sortCode?: string | null;
+    iban?: string | null;
+    swift?: string | null;
+    instructions?: string | null;
+    visibleHours?: number | null;
+  }) => ({
     clientId: String(data.clientId ?? ""),
-    currency: data.currency ? String(data.currency).toUpperCase() : null,
+    currency: String(data.currency ?? "").toUpperCase(),
     methodId: data.methodId ? String(data.methodId) : null,
-    label: String(data.label ?? "").trim(),
-    details: String(data.details ?? "").trim(),
+    bankName: String(data.bankName ?? "").trim(),
+    accountName: String(data.accountName ?? "").trim(),
+    accountNumber: String(data.accountNumber ?? "").trim(),
+    sortCode: String(data.sortCode ?? "").trim(),
+    iban: String(data.iban ?? "").trim(),
+    swift: String(data.swift ?? "").trim(),
+    instructions: String(data.instructions ?? "").trim(),
+    visibleHours: data.visibleHours == null ? 2 : Number(data.visibleHours),
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     const { saveClientPaymentDetails } = await import("@/lib/deposit.server");
     return saveClientPaymentDetails(viewer, data);
+  });
+
+export const deleteManagedClientPaymentDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string; currency: string }) => ({
+    clientId: String(data.clientId ?? ""),
+    currency: String(data.currency ?? "").toUpperCase(),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { deleteClientPaymentDetails } = await import("@/lib/deposit.server");
+    return deleteClientPaymentDetails(viewer, data.clientId, data.currency);
+  });
+
+export const getManagedClientPaymentDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string }) => ({ clientId: String(data.clientId ?? "") }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { listManagedClientPaymentDetails } = await import("@/lib/deposit.server");
+    return listManagedClientPaymentDetails(viewer, data.clientId);
+  });
+
+export const getOwnCurrencyPaymentDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { currency: string }) => ({ currency: String(data.currency ?? "USD").toUpperCase() }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { clientCurrencyPaymentDetails } = await import("@/lib/deposit.server");
+    return clientCurrencyPaymentDetails(clientIdOf(viewer), data.currency);
   });
 
 export const getInboxNotifications = createServerFn({ method: "GET" })

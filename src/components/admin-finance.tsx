@@ -14,6 +14,7 @@ import {
   updateClientAccountStatus,
 } from "@/lib/finance.functions";
 import { depositStatusLabel } from "@/lib/deposit-flow";
+import { openDepositReceipt } from "@/lib/deposit-receipt";
 
 export function AdminFinancePage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof getAdminFinance>> | null>(null);
@@ -159,8 +160,19 @@ export function AdminFinancePage() {
                 {row.ref} · {row.currency} {row.amount} · {row.statusLabel || depositStatusLabel(row.status)}
               </p>
               {row.paymentMethodName ? <p className="text-xs text-muted">Method: {row.paymentMethodName}</p> : null}
+              {row.paymentDetails ? (
+                <p className="mt-1 whitespace-pre-wrap text-xs text-muted">{row.paymentDetails}</p>
+              ) : null}
               {row.proof_name ? <p className="text-xs text-muted">Receipt: {row.proof_name}</p> : <p className="text-xs text-muted">No receipt uploaded yet.</p>}
-              {row.proof_data ? <a className="text-xs underline" href={row.proof_data} target="_blank" rel="noreferrer">View receipt</a> : null}
+              {row.proof_url ? (
+                <button
+                  type="button"
+                  className="text-xs underline"
+                  onClick={() => void openDepositReceipt(String(row.proof_url))}
+                >
+                  View receipt
+                </button>
+              ) : null}
               {row.status === "awaiting_payment_details" && (
                 <form
                   className="mt-3 grid gap-2"

@@ -35,7 +35,8 @@ import {
 import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
 import { CustomerPasswordCard } from "@/components/customer-password-card";
-import { getInboxNotifications, saveManagedClientPaymentDetails } from "@/lib/finance.functions";
+import { getInboxNotifications } from "@/lib/finance.functions";
+import { AdminClientPaymentDetails } from "@/components/admin-client-payment-details";
 import { getReferrerExampleSettings, saveReferrerExampleSettings } from "@/lib/referrer-example.functions";
 import type { ReferrerExampleOption } from "@/lib/referrer-example";
 import { depositStatusLabel } from "@/lib/deposit-flow";
@@ -582,30 +583,11 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
             </form>
           </section>
 
-          <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
-            <h2 className="font-display text-xl">Client payment details</h2>
-            <p className="mt-1 text-sm text-muted">Save payment details for this Client. The next matching deposit request can show them immediately.</p>
-            <form
-              className="mt-3 grid gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = event.currentTarget;
-                const currencyValue = String(new FormData(form).get("payCurrency") ?? "");
-                const labelValue = String(new FormData(form).get("payLabel") ?? "");
-                const detailsValue = String(new FormData(form).get("payDetails") ?? "");
-                void saveManagedClientPaymentDetails({
-                  data: { clientId, currency: currencyValue || null, label: labelValue, details: detailsValue },
-                })
-                  .then(() => setFlash("Client payment details saved."))
-                  .catch((caught) => setError(messageOf(caught)));
-              }}
-            >
-              <input name="payCurrency" placeholder="Currency or leave blank for general" className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm" />
-              <input name="payLabel" placeholder="Label" className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm" />
-              <textarea name="payDetails" placeholder="Account details" className="min-h-20 rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm" />
-              <button type="submit" className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-fg">Save Client payment details</button>
-            </form>
-          </section>
+          <AdminClientPaymentDetails
+            clientId={clientId}
+            onFlash={setFlash}
+            onError={setError}
+          />
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-xl">Deposits</h2>

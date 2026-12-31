@@ -37,6 +37,7 @@ import { Route as AdminClientsIndexRouteImport } from './routes/admin/clients/in
 import { Route as AdminClientsClientIdRouteImport } from './routes/admin/clients/$clientId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiPaymentsWebhookRouteImport } from './routes/api/payments/webhook'
+import { Route as ApiDepositsDepositIdReceiptRouteImport } from './routes/api/deposits/$depositId/receipt'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -178,6 +179,12 @@ const ApiPaymentsWebhookRoute = ApiPaymentsWebhookRouteImport.update({
   path: '/api/payments/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDepositsDepositIdReceiptRoute =
+  ApiDepositsDepositIdReceiptRouteImport.update({
+    id: '/api/deposits/$depositId/receipt',
+    path: '/api/deposits/$depositId/receipt',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
   '/admin/admins/': typeof AdminAdminsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
+  '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -236,6 +244,7 @@ export interface FileRoutesByTo {
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
   '/admin/admins': typeof AdminAdminsIndexRoute
   '/admin/clients': typeof AdminClientsIndexRoute
+  '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -267,6 +276,7 @@ export interface FileRoutesById {
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
   '/admin/admins/': typeof AdminAdminsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
+  '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -299,6 +309,7 @@ export interface FileRouteTypes {
     | '/api/payments/webhook'
     | '/admin/admins/'
     | '/admin/clients/'
+    | '/api/deposits/$depositId/receipt'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -327,6 +338,7 @@ export interface FileRouteTypes {
     | '/api/payments/webhook'
     | '/admin/admins'
     | '/admin/clients'
+    | '/api/deposits/$depositId/receipt'
   id:
     | '__root__'
     | '/'
@@ -357,6 +369,7 @@ export interface FileRouteTypes {
     | '/api/payments/webhook'
     | '/admin/admins/'
     | '/admin/clients/'
+    | '/api/deposits/$depositId/receipt'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -369,6 +382,7 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiPaymentsWebhookRoute: typeof ApiPaymentsWebhookRoute
+  ApiDepositsDepositIdReceiptRoute: typeof ApiDepositsDepositIdReceiptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -569,6 +583,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPaymentsWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/deposits/$depositId/receipt': {
+      id: '/api/deposits/$depositId/receipt'
+      path: '/api/deposits/$depositId/receipt'
+      fullPath: '/api/deposits/$depositId/receipt'
+      preLoaderRoute: typeof ApiDepositsDepositIdReceiptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -640,6 +661,7 @@ const rootRouteChildren: RootRouteChildren = {
   VerifyEmailRoute: VerifyEmailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiPaymentsWebhookRoute: ApiPaymentsWebhookRoute,
+  ApiDepositsDepositIdReceiptRoute: ApiDepositsDepositIdReceiptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

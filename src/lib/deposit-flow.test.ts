@@ -2,26 +2,61 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DEPOSIT_WINDOW_MS,
+  assertCanDeletePaymentDetails,
+  assertCanSavePaymentDetails,
   assertReceiptUploadAllowed,
   assertStaffConfirmAllowed,
   creditDepositOnce,
+  depositReadyMessage,
   formatCountdown,
+  normalizeVisibleHours,
+  openDepositsForPaymentAttach,
+  paymentDetailsSetterLabel,
+  paymentDetailsUpdatedMessage,
   planDepositWindow,
   remainingMs,
+  exactCurrencyPaymentDetails,
+  formatClientPaymentDetails,
+  paymentDetailsAvailableMessage,
+  pendingDepositsForCurrency,
+  redactDepositPaymentForViewer,
   resolvePaymentDetails,
   shouldExpireDeposit,
   staffCanAccessClient,
+  staffCanConfirmDeposit,
+  staffCanSeeDepositInQueue,
+  staffCanSeeDepositNotification,
+  staffCanSeeDepositReceipt,
+  staffCanSeePaymentDetails,
+  staffShouldReceiveDepositNotice,
+  staffVisiblePaymentRecord,
   startWindowOnDetailsAttached,
 } from "./deposit-flow.ts";
 
 describe("timer start logic", () => {
-  it("starts the 2-hour window immediately when payment details already exist", () => {
+  it("starts the default 2-hour window immediately when payment details already exist", () => {
     const now = new Date("2026-12-31T12:00:00.000Z");
     const plan = planDepositWindow({ hasPaymentDetails: true, now });
     assert.equal(plan.status, "awaiting_payment");
+    assert.equal(plan.hours, 2);
     assert.equal(plan.paymentWindowStartedAt?.toISOString(), now.toISOString());
     assert.equal(plan.expiresAt?.toISOString(), "2026-12-31T14:00:00.000Z");
     assert.equal(plan.expiresAt!.getTime() - now.getTime(), DEPOSIT_WINDOW_MS);
+  });
+
+  it("uses a custom visible-hours window and keeps a snapshot independent of later edits", () => {
+    const now = new Date("2026-12-31T12:00:00.000Z");
+    const plan = planDepositWindow({ hasPaymentDetails: true, now, hours: 5 });
+    assert.equal(plan.hours, 5);
+    assert.equal(plan.expiresAt?.toISOString(), "2026-12-31T17:00:00.000Z");
+    const laterEditHours = 1;
+    assert.notEqual(plan.hours, laterEditHours);
+    assert.equal(depositReadyMessage(1), "This Deposit request is available for only 1 hour, payment should be completed within 1 Hour and upload the deposit receipt once payment is Completed.");
+    assert.equal(depositReadyMessage(5), "This Deposit request is available for only 5 hours, payment should be completed within 5 Hours and upload the deposit receipt once payment is Completed.");
+    assert.equal(normalizeVisibleHours(2), 2);
+    assert.throws(() => normalizeVisibleHours(0), /1 to 72/);
+    assert.throws(() => normalizeVisibleHours(73), /1 to 72/);
+    assert.throws(() => normalizeVisibleHours(2.5), /1 to 72/);
   });
 
   it("does not start the window when payment details are missing", () => {
@@ -38,6 +73,10 @@ describe("timer start logic", () => {
     assert.equal(plan.status, "awaiting_payment");
     assert.equal(plan.paymentWindowStartedAt.toISOString(), attached.toISOString());
     assert.equal(plan.expiresAt.toISOString(), "2026-12-31T17:30:00.000Z");
+    assert.equal(plan.hours, 2);
+    const custom = startWindowOnDetailsAttached(attached, 4);
+    assert.equal(custom.expiresAt.toISOString(), "2026-12-31T19:30:00.000Z");
+    assert.equal(custom.hours, 4);
   });
 
   it("computes remaining time from server timestamps so a refresh cannot reset it", () => {
@@ -163,16 +202,146 @@ describe("idempotent crediting", () => {
   });
 });
 
-describe("payment detail fallback", () => {
+describe("per-currency payment details", () => {
   const rows = [
     { currency: "USD", methodId: "pm-bank-transfer", label: "USD bank" },
-    { currency: "USD", methodId: null, label: "USD general" },
+    { currency: "EUR", methodId: null, label: "EUR bank" },
     { currency: null, methodId: null, label: "Client general" },
   ];
 
-  it("prefers currency and method, then currency, then Client general details", () => {
-    assert.equal(resolvePaymentDetails(rows, "USD", "pm-bank-transfer")?.label, "USD bank");
-    assert.equal(resolvePaymentDetails(rows, "USD", "pm-agent-cash")?.label, "USD general");
-    assert.equal(resolvePaymentDetails(rows, "EUR", "pm-bank-transfer")?.label, "Client general");
+  it("matches only the exact Client currency and never falls back", () => {
+    assert.equal(resolvePaymentDetails(rows, "USD", "pm-agent-cash")?.label, "USD bank");
+    assert.equal(exactCurrencyPaymentDetails(rows, "EUR")?.label, "EUR bank");
+    assert.equal(resolvePaymentDetails(rows, "GBP", "pm-bank-transfer"), null);
+    assert.equal(exactCurrencyPaymentDetails(rows, "NGN"), null);
+  });
+
+  it("formats structured bank fields and names the currency in the live notice", () => {
+    assert.equal(
+      formatClientPaymentDetails({
+        bankName: "Tradexa Bank",
+        accountName: "Ada Client",
+        accountNumber: "12345678",
+        sortCode: "00-11-22",
+        iban: "GB00TRDX123",
+        swift: "TRDXGB2L",
+        instructions: "Use the deposit reference",
+        methodName: "Bank transfer",
+      }),
+      [
+        "Payment method: Bank transfer",
+        "Bank name: Tradexa Bank",
+        "Account name: Ada Client",
+        "Account number: 12345678",
+        "Sort code: 00-11-22",
+        "IBAN: GB00TRDX123",
+        "SWIFT: TRDXGB2L",
+        "Instructions: Use the deposit reference",
+      ].join("\n"),
+    );
+    assert.equal(paymentDetailsAvailableMessage("usd"), "Payment details are now available for your USD deposit.");
+  });
+
+  it("selects only awaiting-payment-details requests for that currency", () => {
+    const pending = pendingDepositsForCurrency(
+      [
+        { currency: "USD", status: "awaiting_payment_details", ref: "TX-1" },
+        { currency: "EUR", status: "awaiting_payment_details", ref: "TX-2" },
+        { currency: "USD", status: "awaiting_payment", ref: "TX-3" },
+      ],
+      "usd",
+    );
+    assert.deepEqual(
+      pending.map((row) => row.ref),
+      ["TX-1"],
+    );
+  });
+
+  it("starts the default window from the server time when details are attached", () => {
+    const now = new Date("2026-12-31T16:00:00.000Z");
+    const window = startWindowOnDetailsAttached(now);
+    assert.equal(window.status, "awaiting_payment");
+    assert.equal(window.paymentWindowStartedAt.toISOString(), now.toISOString());
+    assert.equal(window.expiresAt.toISOString(), "2026-12-31T18:00:00.000Z");
+    assert.equal(window.hours, 2);
+  });
+});
+
+describe("payment details role visibility", () => {
+  it("lets TwinkleTechnician see every setter and hides technician details from Admin", () => {
+    assert.equal(staffCanSeePaymentDetails("technician", "admin"), true);
+    assert.equal(staffCanSeePaymentDetails("technician", "technician"), true);
+    assert.equal(staffCanSeePaymentDetails("admin", "admin"), true);
+    assert.equal(staffCanSeePaymentDetails("admin", "technician"), false);
+    assert.equal(staffCanSeePaymentDetails("client", "technician"), true);
+    assert.equal(paymentDetailsSetterLabel("admin", "Pay Admin"), "Set by Admin Pay Admin");
+    assert.equal(paymentDetailsSetterLabel("technician", "Twinkle Technician"), "Set by TwinkleTechnician");
+    assert.equal(staffVisiblePaymentRecord("admin", { set_by_role: "technician", bank: "Tech Bank" }), null);
+    assert.equal(staffVisiblePaymentRecord("technician", { set_by_role: "technician", bank: "Tech Bank" })?.bank, "Tech Bank");
+    assert.deepEqual(
+      redactDepositPaymentForViewer({
+        viewerRole: "admin",
+        setByRole: "technician",
+        paymentLabel: "Tech Bank",
+        paymentDetails: "Account 999",
+        paymentWindowHours: 1,
+      }),
+      { paymentLabel: null, paymentDetails: null, paymentWindowHours: null },
+    );
+  });
+
+  it("lets an Admin overwrite TwinkleTechnician details and hides technician notices from Admin", () => {
+    assert.doesNotThrow(() => assertCanSavePaymentDetails("admin"));
+    assert.doesNotThrow(() => assertCanSavePaymentDetails("technician"));
+    assert.throws(() => assertCanDeletePaymentDetails("admin", "technician"), /No payment details to remove/);
+    assert.doesNotThrow(() => assertCanDeletePaymentDetails("technician", "admin"));
+    assert.equal(staffShouldReceiveDepositNotice("admin", "technician", "payment_details_staff"), false);
+    assert.equal(staffShouldReceiveDepositNotice("technician", "technician", "payment_details_staff"), true);
+    assert.equal(staffCanSeeDepositNotification("admin", "payment_details_staff", "technician"), false);
+    assert.equal(staffCanSeeDepositNotification("technician", "payment_details_staff", "technician"), true);
+    assert.equal(paymentDetailsUpdatedMessage("eur"), "Payment details were updated for your EUR deposit.");
+  });
+
+  it("re-attaches Admin details to open requests that have no receipt yet", () => {
+    const open = openDepositsForPaymentAttach(
+      [
+        { currency: "EUR", status: "awaiting_payment_details", ref: "TX-1" },
+        { currency: "EUR", status: "awaiting_payment", ref: "TX-2" },
+        { currency: "EUR", status: "awaiting_payment", proof_data: "data:image/png;base64,AA==", ref: "TX-3" },
+        { currency: "EUR", status: "receipt_uploaded", ref: "TX-4" },
+        { currency: "USD", status: "awaiting_payment", ref: "TX-5" },
+      ],
+      "eur",
+    );
+    assert.deepEqual(
+      open.map((row) => row.ref),
+      ["TX-1", "TX-2"],
+    );
+  });
+});
+
+describe("receipt visibility and confirm permission", () => {
+  it("lets Admin and TwinkleTechnician see Admin-set receipts and confirm them", () => {
+    assert.equal(staffCanSeeDepositReceipt("admin", "admin"), true);
+    assert.equal(staffCanSeeDepositReceipt("technician", "admin"), true);
+    assert.equal(staffCanConfirmDeposit("admin", "admin"), true);
+    assert.equal(staffCanConfirmDeposit("technician", "admin"), true);
+    assert.equal(staffShouldReceiveDepositNotice("admin", "admin", "deposit_receipt"), true);
+    assert.equal(staffShouldReceiveDepositNotice("technician", "admin", "deposit_receipt"), true);
+    assert.equal(staffCanSeeDepositInQueue("admin", "admin", "receipt_uploaded"), true);
+  });
+
+  it("hides TwinkleTechnician receipts from Admin and blocks Admin confirm", () => {
+    assert.equal(staffCanSeeDepositReceipt("admin", "technician"), false);
+    assert.equal(staffCanSeeDepositReceipt("technician", "technician"), true);
+    assert.equal(staffCanConfirmDeposit("admin", "technician"), false);
+    assert.equal(staffCanConfirmDeposit("technician", "technician"), true);
+    assert.equal(staffShouldReceiveDepositNotice("admin", "technician", "deposit_receipt"), false);
+    assert.equal(staffShouldReceiveDepositNotice("technician", "technician", "deposit_receipt"), true);
+    assert.equal(staffCanSeeDepositNotification("admin", "deposit_receipt", "technician"), false);
+    assert.equal(staffCanSeeDepositInQueue("admin", "technician", "receipt_uploaded"), false);
+    assert.equal(staffCanSeeDepositInQueue("admin", "technician", "awaiting_payment"), false);
+    assert.equal(staffCanSeeDepositInQueue("admin", "technician", "confirmed"), true);
+    assert.equal(staffCanSeeDepositInQueue("technician", "technician", "receipt_uploaded"), true);
   });
 });

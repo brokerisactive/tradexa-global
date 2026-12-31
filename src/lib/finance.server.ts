@@ -643,28 +643,8 @@ export async function transferToCustomer(input: {
 }
 
 export async function paymentDetailsFor(clientId: string, currency: string) {
-  const gate = await loadClientGate(clientId);
-  const sql = await getSql();
-  if (gate.adminUserId) {
-    const own = await sql<{ label: string; details: string; currency: string }>`
-      select label, details, currency from payment_accounts
-      where admin_user_id = ${gate.adminUserId} and currency = ${currency.toUpperCase()}
-      order by created_at desc limit 1
-    `;
-    if (own[0]) return own[0];
-  }
-  const fallback = await sql<{ label: string; details: string; currency: string }>`
-    select label, details, currency from payment_accounts
-    where admin_user_id is null and currency = ${currency.toUpperCase()}
-    order by created_at desc limit 1
-  `;
-  return (
-    fallback[0] ?? {
-      label: "Tradexa settlement desk",
-      currency: currency.toUpperCase(),
-      details: "Ask your Admin for the current payment account. TwinkleTechnician can publish a default.",
-    }
-  );
+  const { clientCurrencyPaymentDetails } = await import("@/lib/deposit.server");
+  return clientCurrencyPaymentDetails(clientId, currency);
 }
 
 export async function requestDeposit(input: {
@@ -929,8 +909,8 @@ export async function loadManagedCustomerFinance(viewer: Viewer, clientId: strin
   await assertCanManageClient(viewer, clientId);
   await ensureFinance(clientId);
   const sql = await getSql();
-  const { listClientDeposits } = await import("@/lib/deposit.server");
-  const depositViews = await listClientDeposits(clientId);
+  const { listStaffClientDeposits } = await import("@/lib/deposit.server");
+  const depositViews = await listStaffClientDeposits(viewer, clientId);
   const depositRows = depositViews.map((row) => ({
     id: row.id,
     ref: row.ref,
@@ -938,6 +918,7 @@ export async function loadManagedCustomerFinance(viewer: Viewer, clientId: strin
     amount: row.amount,
     status: row.status,
     proof_name: row.proofName,
+    proof_url: row.proofUrl,
   }));
   const withdrawalRows = await sql.query<{
     id: string;
@@ -957,6 +938,7 @@ export async function loadManagedCustomerFinance(viewer: Viewer, clientId: strin
     amount: num(row.amount),
     status: row.status,
     proof_name: row.proof_name,
+    proof_url: row.proof_url,
   }));
   const withdrawals = withdrawalRows.map((row) => ({
     id: row.id,
