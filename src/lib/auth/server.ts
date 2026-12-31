@@ -30,6 +30,7 @@ import { googleClientId, googleClientSecret, isGoogleOAuthConfigured } from "./g
 import { splitDisplayName } from "./oauth-signup";
 import { pgliteDialect } from "./pglite-dialect";
 import { PREVIEW_ALLOWED_HOSTS } from "./preview";
+import { maybeNormalizeSignupPhone } from "../phone";
 
 // Kick (and share) PGLite bootstrap as soon as the auth server module loads.
 void ensureDbReady();
@@ -175,14 +176,19 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        before: async (user) => ({
-          data: {
-            ...user,
-            // Password signup already starts unverified. Keep Google-created
-            // users unverified too so the verification email is required.
-            emailVerified: false,
-          },
-        }),
+        before: async (user) => {
+          const extra = user as typeof user & { phone?: string | null; phoneCountryCode?: string | null };
+          const normalized = maybeNormalizeSignupPhone(extra.phoneCountryCode, extra.phone);
+          return {
+            data: {
+              ...user,
+              ...(normalized ?? {}),
+              // Password signup already starts unverified. Keep Google-created
+              // users unverified too so the verification email is required.
+              emailVerified: false,
+            },
+          };
+        },
       },
     },
   },

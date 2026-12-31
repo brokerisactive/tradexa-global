@@ -18,6 +18,10 @@ describe("client registration verification", () => {
     assert.match(card, /referrerRef\.current\?\.focus/);
     assert.match(card, /An email verification link to complete your sign up has been sent to your email/);
     assert.match(card, /step === 2/);
+    assert.match(card, /PhoneCountryCodeInput/);
+    assert.match(card, /referrerExampleHint/);
+    assert.match(card, /getReferrerCodeExample/);
+    assert.match(card, /Enter a valid country code|INVALID_COUNTRY_CODE_MESSAGE/);
   });
 
   it("uses a 24-hour Better Auth verification link and keeps Admin codes separate", () => {

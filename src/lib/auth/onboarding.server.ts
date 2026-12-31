@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/onboarding";
 import { DEV_USER_ID } from "@/lib/auth/verify.server";
 import { normalizeReferrerCode } from "@/lib/referrer-code";
+import { normalizeSignupPhone } from "@/lib/phone";
 
 type OnboardingUserRow = {
   id: string;
@@ -231,15 +232,13 @@ export async function completeGoogleOnboarding(
   const city = clip(input.city);
   const state = clip(input.state);
   const country = clip(input.country);
-  const phoneCountryCode = clip(input.phoneCountryCode).replace(/\D+/g, "");
-  const phoneLocal = clip(input.phone).replace(/\D+/g, "");
-  const phone = phoneLocal.startsWith(phoneCountryCode) ? phoneLocal : `${phoneCountryCode}${phoneLocal}`;
   const referrerCode = normalizeReferrerCode(input.referrerCode);
   const password = String(input.password ?? "");
 
-  if (!firstName || !surname || !homeAddress || !city || !state || !country || !phoneCountryCode || !phoneLocal) {
+  if (!firstName || !surname || !homeAddress || !city || !state || !country) {
     throw new Error("Please fill all required fields, including address, country, and phone number.");
   }
+  const { phoneCountryCode, phone } = normalizeSignupPhone(input.phoneCountryCode, input.phone);
 
   const user = await readOnboardingUser(sql, userId);
   if (!user) throw new Error("Sign in again to finish registration.");

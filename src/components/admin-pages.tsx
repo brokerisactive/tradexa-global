@@ -36,6 +36,8 @@ import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
 import { CustomerPasswordCard } from "@/components/customer-password-card";
 import { getInboxNotifications, saveManagedClientPaymentDetails } from "@/lib/finance.functions";
+import { getReferrerExampleSettings, saveReferrerExampleSettings } from "@/lib/referrer-example.functions";
+import type { ReferrerExampleOption } from "@/lib/referrer-example";
 import { depositStatusLabel } from "@/lib/deposit-flow";
 import {
   ClientBalanceColumns,
@@ -844,6 +846,9 @@ export function AdminSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [exampleId, setExampleId] = useState("");
+  const [exampleOptions, setExampleOptions] = useState<ReferrerExampleOption[]>([]);
+  const [exampleBusy, setExampleBusy] = useState(false);
 
   useEffect(() => {
     void getViewer().then(setViewer).catch(() => setViewer(null));
@@ -851,6 +856,16 @@ export function AdminSettingsPage() {
       .then(setProfile)
       .catch((caught) => setError(messageOf(caught)));
   }, []);
+
+  useEffect(() => {
+    if (viewer?.role !== "technician") return;
+    void getReferrerExampleSettings()
+      .then((settings) => {
+        setExampleOptions(settings.options);
+        setExampleId(settings.selectedId ?? "");
+      })
+      .catch((caught) => setError(messageOf(caught)));
+  }, [viewer?.role]);
 
   async function copy(code: string) {
     try {
@@ -883,6 +898,24 @@ export function AdminSettingsPage() {
 
   const technician = viewer?.role === "technician";
 
+  async function saveExample(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setExampleBusy(true);
+    setError(null);
+    try {
+      const saved = await saveReferrerExampleSettings({
+        data: { referrerCodeId: exampleId || null },
+      });
+      setExampleOptions(saved.options);
+      setExampleId(saved.selectedId ?? "");
+      setFlash(saved.example ? `Referrer code example set to ${saved.example}.` : "Referrer code example cleared.");
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setExampleBusy(false);
+    }
+  }
+
   return (
     <PageFrame title="Settings" kicker={technician ? "TwinkleTechnician account" : "Admin account"}>
       {error && <p className="text-sm text-down">{error}</p>}
@@ -901,13 +934,38 @@ export function AdminSettingsPage() {
             </dl>
           </section>
           {technician ? (
-            <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
-              <h2 className="font-display text-xl">Admin referrer codes</h2>
-              <p className="mt-1 text-sm text-muted">Referrer codes belong to Admins. Open Manage Admins to view or change each Admin’s codes.</p>
-              <Link to="/admin/admins" className="mt-3 inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg">
-                Manage Admins
-              </Link>
-            </section>
+            <>
+              <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
+                <h2 className="font-display text-xl">Referrer code example</h2>
+                <p className="mt-1 text-sm text-muted">
+                  Choose one Admin referrer code to show as a muted example on Open an account. Clients can still register with any valid Admin code.
+                </p>
+                <form onSubmit={(event) => void saveExample(event)} className="mt-3 grid gap-2">
+                  <select
+                    value={exampleId}
+                    onChange={(event) => setExampleId(event.target.value)}
+                    className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+                  >
+                    <option value="">None</option>
+                    {exampleOptions.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.adminName} · {option.code}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="submit" disabled={exampleBusy} className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-fg disabled:opacity-40">
+                    {exampleBusy ? "Saving…" : "Save example"}
+                  </button>
+                </form>
+              </section>
+              <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
+                <h2 className="font-display text-xl">Admin referrer codes</h2>
+                <p className="mt-1 text-sm text-muted">Referrer codes belong to Admins. Open Manage Admins to view or change each Admin’s codes.</p>
+                <Link to="/admin/admins" className="mt-3 inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg">
+                  Manage Admins
+                </Link>
+              </section>
+            </>
           ) : (
             <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
               <h2 className="font-display text-xl">Your Admin referrer codes</h2>

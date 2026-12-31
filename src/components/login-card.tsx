@@ -8,14 +8,26 @@ import {
   resolveLoginEmail,
   saveSignupReferrer,
 } from "@/lib/auth/login.functions";
+import { getReferrerCodeExample } from "@/lib/referrer-example.functions";
+import { referrerExampleHint } from "@/lib/referrer-example";
 import { finishGoogleOnboarding } from "@/lib/auth/onboarding.functions";
 import type { OnboardingStatus } from "@/lib/auth/onboarding";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 import { AFTER_AUTH_PATH } from "@/lib/post-login";
 import { COUNTRY_OPTIONS, findCountry } from "@/lib/currency";
 import { ReferrerCodeInput } from "@/components/referrer-code-input";
+import { PhoneCountryCodeInput } from "@/components/phone-country-code-input";
 import { normalizeReferrerCode } from "@/lib/referrer-code";
 import { VERIFY_CALLBACK_PATH } from "@/lib/auth/email-verify-link";
+import {
+  dialCodeFieldError,
+  INVALID_COUNTRY_CODE_MESSAGE,
+  isKnownDialCode,
+  localPhoneFromStored,
+  normalizeSignupPhone,
+  sanitizeDialCodeInput,
+  sanitizeLocalPhoneInput,
+} from "@/lib/phone";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
@@ -23,12 +35,6 @@ const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCH
 function generateUsername(first: string, surname: string) {
   const base = (first.slice(0, 4) + surname.slice(0, 4)).toLowerCase().replace(/[^a-z]/g, "") || "user";
   return base + Math.floor(1000 + Math.random() * 9000);
-}
-
-function localPhone(phone: string, dial: string) {
-  const digits = phone.replace(/\D+/g, "");
-  if (dial && digits.startsWith(dial) && digits.length > dial.length) return digits.slice(dial.length);
-  return digits;
 }
 
 declare global {
@@ -62,11 +68,17 @@ export function LoginCard({
   const [city, setCity] = useState(onboarding?.city ?? "");
   const [state, setState] = useState(onboarding?.state ?? "");
   const [country, setCountry] = useState(findCountry(onboarding?.country)?.name || onboarding?.country || "Nigeria");
-  const [phoneCountryCode, setPhoneCountryCode] = useState(onboarding?.phoneCountryCode || "234");
-  const [phone, setPhone] = useState(localPhone(onboarding?.phone ?? "", onboarding?.phoneCountryCode || "234"));
+  const [phoneCountryCode, setPhoneCountryCode] = useState(
+    sanitizeDialCodeInput(onboarding?.phoneCountryCode) || "234",
+  );
+  const [phone, setPhone] = useState(
+    localPhoneFromStored(onboarding?.phone ?? "", sanitizeDialCodeInput(onboarding?.phoneCountryCode) || "234"),
+  );
+  const [phoneCodeError, setPhoneCodeError] = useState<string | null>(null);
   const [email, setEmail] = useState(onboarding?.email ?? "");
   const [referrerCode, setReferrerCode] = useState(normalizeReferrerCode(onboarding?.referrerCode));
   const [referrerError, setReferrerError] = useState<string | null>(null);
+  const [referrerExample, setReferrerExample] = useState<string | null>(null);
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -111,8 +123,9 @@ export function LoginCard({
     setCity(onboarding.city);
     setState(onboarding.state);
     if (onboarding.country) setCountry(findCountry(onboarding.country)?.name || onboarding.country);
-    if (onboarding.phoneCountryCode) setPhoneCountryCode(onboarding.phoneCountryCode);
-    setPhone(localPhone(onboarding.phone, onboarding.phoneCountryCode || "234"));
+    const nextDial = sanitizeDialCodeInput(onboarding.phoneCountryCode) || "234";
+    if (onboarding.phoneCountryCode) setPhoneCountryCode(nextDial);
+    setPhone(localPhoneFromStored(onboarding.phone, nextDial));
     setEmail(onboarding.email);
     setReferrerCode(normalizeReferrerCode(onboarding.referrerCode));
     if (onboarding.step === "verify_email") {
@@ -130,6 +143,20 @@ export function LoginCard({
     if (typeof document === "undefined") return;
     document.title = mode === "up" || completingGoogle ? "Open an account · Tradexa Global" : "Sign in · Tradexa Global";
   }, [mode, completingGoogle]);
+
+  useEffect(() => {
+    let live = true;
+    void getReferrerCodeExample()
+      .then((result) => {
+        if (live) setReferrerExample(result.example);
+      })
+      .catch(() => {
+        if (live) setReferrerExample(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -229,6 +256,10 @@ export function LoginCard({
     if (!firstName.trim() || !surname.trim() || !email.trim() || !phone.trim() || (!technicianSignup && !referrerCode.trim())) {
       throw new Error("Please fill all required fields, including the referrer code.");
     }
+    if (!isKnownDialCode(phoneCountryCode)) {
+      setPhoneCodeError(INVALID_COUNTRY_CODE_MESSAGE);
+      throw new Error(INVALID_COUNTRY_CODE_MESSAGE);
+    }
     if (completingGoogle && (!homeAddress.trim() || !city.trim() || !state.trim() || !country.trim() || !phoneCountryCode.trim())) {
       throw new Error("Please fill all required fields, including address, city, state, country, and phone number.");
     }
@@ -271,6 +302,7 @@ export function LoginCard({
       await verifyRecaptcha({ data: { token } });
       const username = generateUsername(firstName, surname);
       const fullName = `${firstName.trim()} ${surname.trim()}`;
+      const normalizedPhone = normalizeSignupPhone(phoneCountryCode, phone);
       const result = await authClient.signUp.email({
         name: fullName,
         email: email.trim(),
@@ -281,8 +313,8 @@ export function LoginCard({
         city: city.trim(),
         state: state.trim(),
         country: country.trim(),
-        phoneCountryCode: phoneCountryCode.trim(),
-        phone: `${phoneCountryCode.trim()}${phone.trim()}`,
+        phoneCountryCode: normalizedPhone.phoneCountryCode,
+        phone: normalizedPhone.phone,
         username,
         referrerCode: referrerCode.trim(),
         callbackURL: VERIFY_CALLBACK_PATH,
@@ -317,7 +349,7 @@ export function LoginCard({
           state: state.trim(),
           country: country.trim(),
           phoneCountryCode: phoneCountryCode.trim(),
-          phone: phone.trim(),
+          phone: sanitizeLocalPhoneInput(phone, phoneCountryCode),
           referrerCode: referrerCode.trim(),
           password,
           captchaToken: token,
@@ -484,7 +516,10 @@ export function LoginCard({
         const next = e.target.value;
         setCountry(next);
         const match = findCountry(next);
-        if (match) setPhoneCountryCode(match.dial);
+        if (match) {
+          setPhoneCountryCode(match.dial);
+          setPhoneCodeError(null);
+        }
       }}
       className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
       required
@@ -493,6 +528,35 @@ export function LoginCard({
         <option key={item.iso2 || item.country} value={item.country}>{item.country}</option>
       ))}
     </select>
+  );
+
+  const phoneFields = (
+    <>
+      <label className="text-xs text-muted" htmlFor="phone-country-code">
+        Phone country code
+      </label>
+      <PhoneCountryCodeInput
+        id="phone-country-code"
+        value={phoneCountryCode}
+        invalid={Boolean(phoneCodeError)}
+        onChange={(digits) => {
+          setPhoneCountryCode(digits);
+          setPhoneCodeError(dialCodeFieldError(digits));
+        }}
+      />
+      {phoneCodeError && <p className="text-sm text-down">{phoneCodeError}</p>}
+      <label className="text-xs text-muted" htmlFor="phone-number">
+        Phone number
+      </label>
+      <input
+        id="phone-number"
+        type="tel"
+        value={phone}
+        onChange={(e) => setPhone(sanitizeLocalPhoneInput(e.target.value, phoneCountryCode))}
+        className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+        required
+      />
+    </>
   );
 
   const passwordField = (
@@ -559,10 +623,7 @@ export function LoginCard({
             <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Country</label>
             {countrySelect}
-            <label className="text-xs text-muted">Phone country code</label>
-            <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-            <label className="text-xs text-muted">Phone number</label>
-            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            {phoneFields}
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} readOnly className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none" />
             <label className="text-xs text-muted">Referrer code (required)</label>
@@ -577,6 +638,9 @@ export function LoginCard({
               className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
               placeholder="Enter referrer code"
             />
+            {referrerExampleHint(referrerExample) && (
+              <p className="text-xs text-muted">{referrerExampleHint(referrerExample)}</p>
+            )}
             {referrerError && <p className="text-sm text-down">{referrerError}</p>}
             {!onboarding?.hasPassword ? passwordField : null}
             {error && <p className="text-sm text-down">{error}</p>}
@@ -611,10 +675,7 @@ export function LoginCard({
             <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" />
             <label className="text-xs text-muted">Country</label>
             {countrySelect}
-            <label className="text-xs text-muted">Phone country code</label>
-            <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-            <label className="text-xs text-muted">Phone number</label>
-            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            {phoneFields}
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Referrer code (required)</label>
@@ -629,6 +690,9 @@ export function LoginCard({
               className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
               placeholder="Enter referrer code"
             />
+            {referrerExampleHint(referrerExample) && (
+              <p className="text-xs text-muted">{referrerExampleHint(referrerExample)}</p>
+            )}
             {referrerError && <p className="text-sm text-down">{referrerError}</p>}
             {passwordField}
             {error && <p className="text-sm text-down">{error}</p>}
