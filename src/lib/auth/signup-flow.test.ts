@@ -14,6 +14,9 @@ describe("client registration verification", () => {
     assert.equal(/getCaptchaToken/.test(continueFn), false);
     assert.equal(/verifyRecaptcha/.test(continueFn), false);
     assert.match(card, /setReferrerError/);
+    assert.match(card, /Please enter a valid referrer code\./);
+    assert.match(card, /referrerRef\.current\?\.focus/);
+    assert.match(card, /An email verification link to complete your sign up has been sent to your email/);
     assert.match(card, /step === 2/);
   });
 

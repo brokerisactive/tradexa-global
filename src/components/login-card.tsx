@@ -89,6 +89,7 @@ export function LoginCard({
   const [googleEnabled, setGoogleEnabled] = useState(false);
 
   const captchaRef = useRef<HTMLDivElement>(null);
+  const referrerRef = useRef<HTMLInputElement>(null);
   const widgetId = useRef<number | null>(null);
   const showCaptcha = Boolean(SITE_KEY) && (step === 2 || mode === "in" || forgot);
 
@@ -249,9 +250,9 @@ export function LoginCard({
       if (!technicianSignup) {
         try {
           await checkReferrerCode({ data: { code: referrerCode } });
-        } catch (caught) {
-          const message = caught instanceof Error ? caught.message : "Enter a valid referrer code.";
-          setReferrerError(message);
+        } catch {
+          setReferrerError("Please enter a valid referrer code.");
+          requestAnimationFrame(() => referrerRef.current?.focus());
           return;
         }
       }
@@ -433,7 +434,8 @@ export function LoginCard({
         <div className="grid gap-3">
           <h1 className="font-display text-3xl leading-none">Check your email</h1>
           <p className="text-sm">
-            We sent an account creation link to <span className="font-medium">{pendingEmail}</span>. Open that link to verify the email and sign in.
+            An email verification link to complete your sign up has been sent to your email. Visit your email{" "}
+            <strong>{pendingEmail}</strong> and click on the link to complete your account opening.
           </p>
           {verifyLink ? (
             <a
@@ -564,7 +566,17 @@ export function LoginCard({
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} readOnly className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none" />
             <label className="text-xs text-muted">Referrer code (required)</label>
-            <ReferrerCodeInput value={referrerCode} onChange={setReferrerCode} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
+            <ReferrerCodeInput
+              ref={referrerRef}
+              value={referrerCode}
+              onChange={(value) => {
+                setReferrerCode(value);
+                setReferrerError(null);
+              }}
+              invalid={Boolean(referrerError)}
+              className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+              placeholder="Enter referrer code"
+            />
             {referrerError && <p className="text-sm text-down">{referrerError}</p>}
             {!onboarding?.hasPassword ? passwordField : null}
             {error && <p className="text-sm text-down">{error}</p>}
@@ -607,11 +619,13 @@ export function LoginCard({
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Referrer code (required)</label>
             <ReferrerCodeInput
+              ref={referrerRef}
               value={referrerCode}
               onChange={(value) => {
                 setReferrerCode(value);
                 setReferrerError(null);
               }}
+              invalid={Boolean(referrerError)}
               className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
               placeholder="Enter referrer code"
             />
