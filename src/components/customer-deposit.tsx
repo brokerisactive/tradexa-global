@@ -7,7 +7,7 @@ export function CustomerDeposit() {
   const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("100");
   const [autoMt5Id, setAutoMt5Id] = useState("");
-  const [accounts, setAccounts] = useState<Array<{ id: string; login: string; kind: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ id: string; login: string; kind: string; currency: string }>>([]);
   const [currencies, setCurrencies] = useState<string[]>(["USD"]);
   const [request, setRequest] = useState<Awaited<ReturnType<typeof startDeposit>> | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -56,8 +56,8 @@ export function CustomerDeposit() {
         <input value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3" />
         <select value={autoMt5Id} onChange={(e) => setAutoMt5Id(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
           <option value="">Keep funds in the wallet after approval</option>
-          {accounts.map((account) => (
-            <option key={account.id} value={account.id}>Auto-transfer to {account.login} ({account.kind})</option>
+          {accounts.filter((account) => account.currency === currency).map((account) => (
+            <option key={account.id} value={account.id}>Auto-transfer to {account.login} ({account.kind} · {account.currency})</option>
           ))}
         </select>
         <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">Create deposit request</button>

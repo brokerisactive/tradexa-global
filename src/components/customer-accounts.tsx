@@ -6,6 +6,7 @@ import { walletBookKind } from "@/lib/wallet-amount";
 
 export function CustomerAccounts() {
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getWalletHome>>["accounts"]>([]);
+  const [currencies, setCurrencies] = useState<string[]>(["USD", "EUR", "GBP"]);
   const [kind, setKind] = useState("real");
   const [currency, setCurrency] = useState("USD");
   const [leverage, setLeverage] = useState("100");
@@ -14,6 +15,7 @@ export function CustomerAccounts() {
   async function reload() {
     const home = await getWalletHome();
     setAccounts(home.accounts);
+    setCurrencies(home.wallet.balances.map((row) => row.currency));
   }
 
   useEffect(() => {
@@ -78,9 +80,7 @@ export function CustomerAccounts() {
           <option value="standard">Standard</option>
         </select>
         <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
-          <option>USD</option>
-          <option>EUR</option>
-          <option>GBP</option>
+          {currencies.map((item) => <option key={item}>{item}</option>)}
         </select>
         <select value={leverage} onChange={(e) => setLeverage(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
           <option>50</option>

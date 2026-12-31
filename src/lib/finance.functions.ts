@@ -31,6 +31,7 @@ import {
   requestWithdrawal,
   resetDemoBalance,
   savePaymentAccount,
+  tradeMt5FromSignal,
   setAccountStatus,
   submitVerification,
   transferMt5ToMt5,
@@ -429,6 +430,19 @@ export const resetCustomerDemoBalance = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
     return resetDemoBalance(clientIdOf(viewer));
+  });
+
+export const followSignalTrade = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { accountId: string; symbol: string; side: "buy" | "sell"; qty: number }) => ({
+    accountId: String(data.accountId ?? ""),
+    symbol: String(data.symbol ?? "").toUpperCase(),
+    side: data.side === "sell" ? ("sell" as const) : ("buy" as const),
+    qty: Number(data.qty) || 1,
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    return tradeMt5FromSignal({ clientId: clientIdOf(viewer), ...data });
   });
 
 export const getDepositPaymentHint = createServerFn({ method: "POST" })

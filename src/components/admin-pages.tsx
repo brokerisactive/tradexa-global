@@ -307,6 +307,7 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [action, setAction] = useState<WalletAction>("credit");
+  const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -336,7 +337,7 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
     setFlash(null);
     try {
       const result = await manageReferredWallet({
-        data: { clientId, action, amount: Number(amount), note, wallet: "real" },
+        data: { clientId, action, amount: Number(amount), note, wallet: "real", currency, idempotencyKey: crypto.randomUUID() },
       });
       setClient(result.client);
       setLedger(result.ledger);
@@ -418,7 +419,15 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-xl">Manage Real wallet</h2>
-            <p className="mt-1 text-sm text-muted">Credit, debit, or set this Customer’s live Real balance. The wallet cannot go below zero.</p>
+            <p className="mt-1 text-sm text-muted">Credit, debit, or set this Customer’s Real balance in one of their wallet currencies. The wallet cannot go below zero.</p>
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {(finance?.wallet.balances ?? client.walletBalances).map((row) => (
+                <li key={`manage-${row.currency}`} className="rounded-xl border border-border px-3 py-2 text-sm">
+                  {row.currency}{" "}
+                  <WalletAmount amount={row.available} kind="real" currency={row.currency} />
+                </li>
+              ))}
+            </ul>
             <form onSubmit={(event) => void submit(event)} className="mt-4 grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-xs text-muted">
                 Action
@@ -433,7 +442,19 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
                 </select>
               </label>
               <label className="grid gap-1 text-xs text-muted">
-                Amount (USD)
+                Currency
+                <select
+                  value={currency}
+                  onChange={(event) => setCurrency(event.target.value)}
+                  className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm text-fg"
+                >
+                  {(finance?.wallet.balances ?? client.walletBalances).map((row) => (
+                    <option key={row.currency} value={row.currency}>{row.currency}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs text-muted sm:col-span-2">
+                Amount ({currency})
                 <input
                   inputMode="decimal"
                   value={amount}
@@ -441,6 +462,11 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
                   className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm text-fg outline-none focus:border-primary"
                   required
                 />
+                {Number(amount) > 0 && (
+                  <span className="text-sm">
+                    <WalletAmount amount={Number(amount)} kind="real" currency={currency} />
+                  </span>
+                )}
               </label>
               <label className="grid gap-1 text-xs text-muted sm:col-span-2">
                 Note (optional)

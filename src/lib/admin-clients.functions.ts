@@ -75,7 +75,15 @@ export const getAdminActivity = createServerFn({ method: "GET" })
 
 export const manageReferredWallet = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { clientId: string; action: string; amount: number; note?: string | null; wallet?: WalletKind }) => {
+  .validator((data: {
+    clientId: string;
+    action: string;
+    amount: number;
+    note?: string | null;
+    wallet?: WalletKind;
+    currency?: string | null;
+    idempotencyKey?: string | null;
+  }) => {
     const amount = Number(data?.amount);
     if (!Number.isFinite(amount)) throw new Error("Enter a valid amount.");
     return {
@@ -84,6 +92,8 @@ export const manageReferredWallet = createServerFn({ method: "POST" })
       amount,
       note: cleanWalletNote(data?.note),
       wallet: data?.wallet === "demo" ? ("demo" as const) : ("real" as const),
+      currency: String(data?.currency ?? "USD").toUpperCase(),
+      idempotencyKey: String(data?.idempotencyKey ?? "").slice(0, 80) || null,
     };
   })
   .handler(async ({ context, data }) => {
@@ -99,6 +109,8 @@ export const manageReferredWallet = createServerFn({ method: "POST" })
       action: data.action,
       amount: data.amount,
       note: data.note,
+      currency: data.currency,
+      idempotencyKey: data.idempotencyKey,
     });
   });
 

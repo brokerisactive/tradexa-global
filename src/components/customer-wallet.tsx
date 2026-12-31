@@ -11,6 +11,7 @@ export function CustomerWallet() {
   const [error, setError] = useState<string | null>(null);
   const [from, setFrom] = useState("USD");
   const [to, setTo] = useState("EUR");
+  const [transferCurrency, setTransferCurrency] = useState("USD");
   const [amount, setAmount] = useState("100");
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewFx>> | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -24,7 +25,10 @@ export function CustomerWallet() {
     const next = await getWalletHome();
     setHome(next);
     const live = liveTradingAccounts(next.accounts);
-    if (!accountId && live[0]) setAccountId(live[0].id);
+    if (!accountId && live[0]) {
+      setAccountId(live[0].id);
+      setTransferCurrency(live[0].currency || next.wallet.localCurrency || "USD");
+    }
   }
 
   useEffect(() => {
@@ -61,7 +65,7 @@ export function CustomerWallet() {
         data: {
           kind: transferKind,
           amount: Number(amount),
-          currency: from,
+          currency: transferCurrency,
           accountId,
           fromAccountId: accountId,
           toAccountId,
@@ -144,7 +148,18 @@ export function CustomerWallet() {
             <option value="wallet_wallet">Customer wallet → another customer wallet</option>
           </select>
           {(transferKind === "wallet_mt5" || transferKind === "mt5_wallet" || transferKind === "mt5_mt5") && (
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
+            <select
+              value={accountId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setAccountId(nextId);
+                const selected = liveAccounts.find((account) => account.id === nextId);
+                if (selected && (transferKind === "wallet_mt5" || transferKind === "mt5_wallet")) {
+                  setTransferCurrency(selected.currency);
+                }
+              }}
+              className="h-11 rounded-xl border border-white/15 bg-black px-3"
+            >
               {liveAccounts.map((account) => (
                 <option key={account.id} value={account.id}>{account.login} · {account.kind} · {account.currency}</option>
               ))}
@@ -174,7 +189,7 @@ export function CustomerWallet() {
           )}
           {recipientName && <p className="text-sm text-white/60">{recipientName}</p>}
           <div className="grid gap-2 sm:grid-cols-2">
-            <select value={from} onChange={(e) => setFrom(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
+            <select value={transferCurrency} onChange={(e) => setTransferCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
               {home.wallet.balances.map((row) => <option key={row.currency}>{row.currency}</option>)}
             </select>
             <input value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3" />
