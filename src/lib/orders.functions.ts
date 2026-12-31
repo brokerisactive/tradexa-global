@@ -71,7 +71,7 @@ export const claimDesk = createServerFn({ method: "POST" })
 
 export const getViewer = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }) => resolveAccess(context.userId));
+  .handler(async ({ context }) => resolveAccess(context.userId, { allowMustChangePassword: true }));
 
 export const getBook = createServerFn({ method: "GET" })
   .middleware([authMiddleware])

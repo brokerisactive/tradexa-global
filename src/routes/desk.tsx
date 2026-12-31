@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { CustomerShell } from "@/components/customer-shell";
+import { MustChangePassword } from "@/components/must-change-password";
 import { Desk } from "@/components/desk";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getViewer } from "@/lib/orders.functions";
@@ -58,6 +59,19 @@ function DeskRoute() {
   }
   if (!viewer) return <Navigate to="/login" />;
   if (viewer.role === "client") {
+    if (viewer.mustChangePassword) {
+      return (
+        <MustChangePassword
+          onDone={() => {
+            setReady(false);
+            void getViewer()
+              .then(setViewer)
+              .catch(() => setViewer(null))
+              .finally(() => setReady(true));
+          }}
+        />
+      );
+    }
     return (
       <CustomerShell name={viewer.name}>
         <Desk initialWallet={wallet} clientChrome />

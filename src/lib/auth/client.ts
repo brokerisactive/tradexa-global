@@ -114,7 +114,14 @@ export async function signIn(
     livePreview: inLivePreview(),
     hasBearer: Boolean(getBearerToken()),
     requestSignOut: () => authClient.signOut(),
-    clearToken: () => setBearerToken(null),
+    clearToken: () => {
+      setBearerToken(null);
+      try {
+        window.sessionStorage.removeItem("tradexa-verify-email");
+      } catch {
+        /* storage unavailable */
+      }
+    },
   });
 
   if (inLivePreview()) {
@@ -225,7 +232,14 @@ export async function signOut(redirectTo = "/"): Promise<void> {
       const { error } = await authClient.signOut();
       if (error) throw new Error(error.message ?? "Sign-out failed");
     },
-    clearToken: () => setBearerToken(null),
+    clearToken: () => {
+      setBearerToken(null);
+      try {
+        window.sessionStorage.removeItem("tradexa-verify-email");
+      } catch {
+        /* storage unavailable */
+      }
+    },
     redirect: () => {
       window.location.href = redirectTo;
     },

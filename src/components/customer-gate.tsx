@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate } from "@tanstack/react-router";
 import { CustomerShell } from "@/components/customer-shell";
+import { MustChangePassword } from "@/components/must-change-password";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
@@ -38,6 +39,19 @@ export function CustomerGate({ children }: { children: (viewer: Viewer) => React
   if (!user) return <Navigate to="/login" />;
   if (!viewer) return <Navigate to="/login" />;
   if (viewer.role !== "client") return <Navigate to="/desk" />;
+  if (viewer.mustChangePassword) {
+    return (
+      <MustChangePassword
+        onDone={() => {
+          setReady(false);
+          void getViewer()
+            .then(setViewer)
+            .catch(() => setViewer(null))
+            .finally(() => setReady(true));
+        }}
+      />
+    );
+  }
 
   return <CustomerShell name={viewer.name}>{children(viewer)}</CustomerShell>;
 }

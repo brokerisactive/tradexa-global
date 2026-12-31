@@ -24,6 +24,7 @@ import { Pool } from "pg";
 import { ensureDbReady, getPglite } from "../db";
 import { emailAndPasswordEnabled } from "./email-password";
 import { deliverVerification } from "./email-verify.server";
+import { deliverPasswordReset } from "./password-mail.server";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { googleClientId, googleClientSecret, isGoogleOAuthConfigured } from "./google-oauth";
 import { splitDisplayName } from "./oauth-signup";
@@ -211,7 +212,17 @@ export const auth = betterAuth({
   // Password accounts must verify the address before the session opens.
   ...(emailAndPasswordEnabled
     ? {
-        emailAndPassword: { enabled: true, requireEmailVerification: true },
+        emailAndPassword: {
+          enabled: true,
+          requireEmailVerification: true,
+          sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
+            await deliverPasswordReset(user.email, url);
+          },
+          onPasswordReset: async ({ user }: { user: { id: string } }) => {
+            const { clearMustChangePassword } = await import("@/lib/customer-password.server");
+            await clearMustChangePassword(user.id);
+          },
+        },
         emailVerification: {
           sendOnSignUp: true,
           autoSignInAfterVerification: true,

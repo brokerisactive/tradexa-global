@@ -229,7 +229,10 @@ async function ensureClient(sql: Sql, user: UserRow): Promise<string> {
   throw new Error("Could not open your account.");
 }
 
-export async function resolveAccess(userId: string): Promise<Viewer> {
+export async function resolveAccess(
+  userId: string,
+  options?: { allowMustChangePassword?: boolean },
+): Promise<Viewer> {
   const sql = await getSql();
   const user = await applyOauthSignupDraft(sql, await readUser(sql, userId));
   const name = clean(user.name, "Account");
@@ -245,7 +248,13 @@ export async function resolveAccess(userId: string): Promise<Viewer> {
   await assertCustomerOnboardingComplete(userId);
 
   const clientId = await ensureClient(sql, user);
-  return { userId, name, email, role: "client", clientId };
+  const { readMustChangePassword } = await import("@/lib/customer-password.server");
+  const { MustChangePasswordError } = await import("@/lib/customer-password");
+  const mustChangePassword = await readMustChangePassword(sql, userId);
+  if (mustChangePassword && !options?.allowMustChangePassword) {
+    throw new MustChangePasswordError();
+  }
+  return { userId, name, email, role: "client", clientId, mustChangePassword };
 }
 
 export async function claimStaff(userId: string): Promise<Viewer> {
