@@ -137,16 +137,17 @@ async function ensureTechnician(sql: Sql, user: UserRow) {
 }
 
 async function attachReferrer(sql: Sql, user: UserRow, clientId: string) {
-  const code = (user.pending_referrer_code ?? "").trim().toUpperCase();
+  const { normalizeReferrerCode } = await import("@/lib/referrer-code");
+  const code = normalizeReferrerCode(user.pending_referrer_code);
   if (!code) return;
   const match = await sql<{ id: string; admin_user_id: string }>`
-    select id, admin_user_id from referrer_codes where code = ${code}
+    select id, admin_user_id from referrer_codes where upper(code) = ${code}
   `;
   let referrerId = match[0]?.id ?? null;
   let adminId = match[0]?.admin_user_id ?? null;
   if (!referrerId) {
     const legacy = await sql<{ user_id: string }>`
-      select user_id from staff where referrer_code = ${code}
+      select user_id from staff where upper(referrer_code) = ${code}
     `;
     adminId = legacy[0]?.user_id ?? null;
     if (adminId) {
@@ -364,16 +365,17 @@ export async function createAdminAccount(input: {
   const sql = await getSql();
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
-  const code = input.referrerCode.trim().toUpperCase();
-  if (!email || !name || code.length < 4) throw new Error("Email, name, and referrer code (4+ chars) are required.");
+  const { assertAlphanumericReferrerCode } = await import("@/lib/referrer-code");
+  const code = assertAlphanumericReferrerCode(input.referrerCode);
+  if (!email || !name) throw new Error("Email, name, and referrer code (4+ chars) are required.");
 
   const existing = await sql<{ id: string }>`select id from "user" where email = ${email}`;
   if (existing[0]) throw new Error("That email is already registered.");
 
   const codeTaken = await sql<{ code: string }>`
-    select referrer_code as code from staff where referrer_code = ${code}
+    select referrer_code as code from staff where upper(referrer_code) = ${code}
     union
-    select code from referrer_codes where code = ${code}
+    select code from referrer_codes where upper(code) = ${code}
   `;
   if (codeTaken[0]) throw new Error("That referrer code is already in use.");
 

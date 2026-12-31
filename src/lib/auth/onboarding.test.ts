@@ -129,6 +129,9 @@ describe("Google onboarding wiring", () => {
     assert.match(gate, /\/login/);
     assert.match(landing, /\/login/);
     assert.match(card, /callbackURL: "\/login"/);
+    assert.match(card, /An email verification link to complete your sign up has been sent to your email/);
+    assert.match(card, /VERIFY_CALLBACK_PATH/);
+    assert.equal(/6-digit/.test(card), false);
     assert.match(card, /finishGoogleOnboarding/);
     assert.match(server, /emailVerified: false/);
     assert.match(server, /mapProfileToUser/);

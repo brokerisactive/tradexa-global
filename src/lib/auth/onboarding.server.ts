@@ -9,6 +9,7 @@ import {
   type OnboardingStep,
 } from "@/lib/auth/onboarding";
 import { DEV_USER_ID } from "@/lib/auth/verify.server";
+import { normalizeReferrerCode } from "@/lib/referrer-code";
 
 type OnboardingUserRow = {
   id: string;
@@ -182,7 +183,7 @@ export async function loadOnboardingStatus(userId: string): Promise<OnboardingSt
     country: clip(user.country),
     phone: clip(user.phone),
     phoneCountryCode: clip(user.phoneCountryCode),
-    referrerCode: clip(user.pending_referrer_code).toUpperCase(),
+    referrerCode: normalizeReferrerCode(user.pending_referrer_code),
     hasPassword,
     emailVerified,
     isStaff,
@@ -233,7 +234,7 @@ export async function completeGoogleOnboarding(
   const phoneCountryCode = clip(input.phoneCountryCode).replace(/\D+/g, "");
   const phoneLocal = clip(input.phone).replace(/\D+/g, "");
   const phone = phoneLocal.startsWith(phoneCountryCode) ? phoneLocal : `${phoneCountryCode}${phoneLocal}`;
-  const referrerCode = clip(input.referrerCode).toUpperCase();
+  const referrerCode = normalizeReferrerCode(input.referrerCode);
   const password = String(input.password ?? "");
 
   if (!firstName || !surname || !homeAddress || !city || !state || !country || !phoneCountryCode || !phoneLocal) {
@@ -307,7 +308,7 @@ export async function completeGoogleOnboarding(
     const { getRequest } = await import("@tanstack/react-start/server");
     const request = getRequest();
     await auth.api.sendVerificationEmail({
-      body: { email: next.email, callbackURL: "/login" },
+      body: { email: next.email, callbackURL: "/verify-email" },
       headers: request?.headers,
     });
   }

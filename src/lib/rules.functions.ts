@@ -4,6 +4,7 @@ import { applySignedWalletDelta } from "@/lib/admin-clients.server";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import type { NonSignalRule, ReferrerCode, RuleDirection, WalletKind } from "@/lib/orders.types";
+import { assertAlphanumericReferrerCode } from "@/lib/referrer-code";
 
 type ReferrerRow = {
   id: string;
@@ -45,8 +46,7 @@ export const listReferrerCodes = createServerFn({ method: "GET" })
 export const createReferrerCode = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((data: { adminUserId: string; code: string; walletAddress?: string; walletType?: string }) => {
-    const code = String(data?.code ?? "").trim().toUpperCase();
-    if (code.length < 4) throw new Error("Code must be at least 4 characters.");
+    const code = assertAlphanumericReferrerCode(data?.code);
     return {
       adminUserId: String(data.adminUserId ?? "").trim(),
       code,
@@ -61,9 +61,9 @@ export const createReferrerCode = createServerFn({ method: "POST" })
     const admin = await sql<{ user_id: string }>`select user_id from staff where user_id = ${data.adminUserId} and role = 'admin'`;
     if (!admin[0]) throw new Error("Referrer codes can only be assigned to an Admin.");
     const taken = await sql<{ code: string }>`
-      select code from referrer_codes where code = ${data.code}
+      select code from referrer_codes where upper(code) = ${data.code}
       union
-      select referrer_code as code from staff where referrer_code = ${data.code}
+      select referrer_code as code from staff where upper(referrer_code) = ${data.code}
     `;
     if (taken[0]) throw new Error("That referrer code is already in use.");
     const id = crypto.randomUUID();

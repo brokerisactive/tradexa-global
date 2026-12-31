@@ -378,7 +378,7 @@ export function HomePage() {
                   onClick={() => openAuth("up")}
                   className="h-11 rounded-xl bg-primary px-3 text-sm font-medium text-primary-fg sm:px-4"
                 >
-                  Sign up
+                  Open an account
                 </button>
               </>
             )}

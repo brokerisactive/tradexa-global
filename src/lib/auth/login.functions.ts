@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getSql } from "@/lib/db";
 import { isGoogleOAuthConfigured } from "@/lib/auth/google-oauth";
 import { assertReferrerCode } from "@/lib/auth/referrer.server";
+import { normalizeReferrerCode } from "@/lib/referrer-code";
 import {
   encodeOauthSignupDraft,
   OAUTH_SIGNUP_COOKIE,
@@ -40,7 +41,7 @@ export const resolveLoginEmail = createServerFn({ method: "POST" })
 
 export const checkReferrerCode = createServerFn({ method: "POST" })
   .validator((data: { code: string }) => ({
-    code: String(data?.code ?? "").trim().toUpperCase(),
+    code: normalizeReferrerCode(data?.code),
   }))
   .handler(async ({ data }) => assertReferrerCode(data.code));
 
@@ -69,7 +70,7 @@ export const stashOauthSignup = createServerFn({ method: "POST" })
       return { ok: true };
     }
     if (data.referrerCode) {
-      await assertReferrerCode(String(data.referrerCode).trim().toUpperCase());
+      await assertReferrerCode(normalizeReferrerCode(data.referrerCode));
     }
     setCookie(OAUTH_SIGNUP_COOKIE, encoded, {
       path: "/",
@@ -84,10 +85,11 @@ export const stashOauthSignup = createServerFn({ method: "POST" })
 export const saveSignupReferrer = createServerFn({ method: "POST" })
   .validator((data: { email: string; code: string }) => ({
     email: String(data?.email ?? "").trim().toLowerCase(),
-    code: String(data?.code ?? "").trim().toUpperCase(),
+    code: normalizeReferrerCode(data?.code),
   }))
   .handler(async ({ data }) => {
     if (!data.email || data.code.length < 4) throw new Error("Referrer code is required.");
+    await assertReferrerCode(data.code);
     const sql = await getSql();
     await sql`
       update "user"

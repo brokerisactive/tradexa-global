@@ -1,15 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
+  attachDepositDetails,
   getAdminFinance,
   getSupportThread,
+  markInboxRead,
   postWalletAdjustment,
   reviewDeposit,
   reviewVerification,
   reviewWithdrawal,
   saveAdminPaymentAccount,
+  saveManagedPaymentMethod,
   sendSupportReply,
   updateClientAccountStatus,
 } from "@/lib/finance.functions";
+import { depositStatusLabel } from "@/lib/deposit-flow";
 
 export function AdminFinancePage() {
   const [data, setData] = useState<Awaited<ReturnType<typeof getAdminFinance>> | null>(null);
@@ -25,6 +29,11 @@ export function AdminFinancePage() {
   const [ticketId, setTicketId] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [thread, setThread] = useState<Array<{ id: string; author_name: string; body: string }>>([]);
+  const [methodName, setMethodName] = useState("");
+  const [attachLabel, setAttachLabel] = useState<Record<string, string>>({});
+  const [attachDetails, setAttachDetails] = useState<Record<string, string>>({});
+  const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const highlight = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("deposit") : null;
 
   async function reload() {
     setData(await getAdminFinance());
@@ -54,6 +63,75 @@ export function AdminFinancePage() {
       {note && <p className="text-sm text-muted">{note}</p>}
 
       <section className="rounded-2xl border border-border bg-surface p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-2xl">Notifications</h2>
+          {data.unreadNotifications > 0 && (
+            <button type="button" className="text-sm underline" onClick={() => void markInboxRead().then(reload)}>
+              Mark all read
+            </button>
+          )}
+        </div>
+        {data.notifications.length === 0 ? (
+          <p className="mt-2 text-sm text-muted">No deposit notifications yet.</p>
+        ) : (
+          <ul className="mt-3 grid gap-2">
+            {data.notifications.map((item) => (
+              <li key={item.id} className={`rounded-xl border border-border p-3 text-sm ${item.readAt ? "text-muted" : ""}`}>
+                <p className="font-medium">{item.title}</p>
+                <p className="text-xs text-muted">{item.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-border bg-surface p-4">
+        <h2 className="font-display text-2xl">Payment methods</h2>
+        <p className="mt-1 text-sm text-muted">Clients choose from this list when they create a Real wallet deposit request.</p>
+        <ul className="mt-3 grid gap-2">
+          {data.methods.map((method) => (
+            <li key={method.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+              <span>
+                {method.name}
+                {!method.active ? " · inactive" : ""}
+              </span>
+              <button
+                type="button"
+                className="h-10 rounded-xl border border-border px-3"
+                onClick={() =>
+                  void saveManagedPaymentMethod({ data: { id: method.id, name: method.name, active: !method.active } }).then(reload)
+                }
+              >
+                {method.active ? "Disable" : "Enable"}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form
+          className="mt-3 flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveManagedPaymentMethod({ data: { name: methodName } })
+              .then(() => {
+                setMethodName("");
+                return reload();
+              })
+              .catch((caught) => setNote(caught instanceof Error ? caught.message : "Could not save the payment method."));
+          }}
+        >
+          <input
+            value={methodName}
+            onChange={(event) => setMethodName(event.target.value)}
+            placeholder="New payment method"
+            className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3"
+          />
+          <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg">
+            Add method
+          </button>
+        </form>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-surface p-4">
         <h2 className="font-display text-2xl">Payment account details</h2>
         <form onSubmit={(event) => void savePayment(event)} className="mt-3 grid gap-2">
           <input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} className="h-11 rounded-xl border border-border bg-surface-2 px-3" />
@@ -71,20 +149,100 @@ export function AdminFinancePage() {
         <h2 className="font-display text-2xl">Deposit requests</h2>
         <ul className="mt-3 grid gap-3">
           {data.deposits.map((row) => (
-            <li key={String(row.id)} className="rounded-xl border border-border p-3 text-sm">
-              <p>{row.ref} · {row.currency} {row.amount} · {row.status}</p>
-              {row.proof_name ? <p className="text-xs text-muted">Proof: {row.proof_name}</p> : <p className="text-xs text-muted">No proof uploaded yet.</p>}
-              {row.proof_data ? <a className="text-xs underline" href={row.proof_data} target="_blank" rel="noreferrer">View proof</a> : null}
-              {row.status === "pending" && (
-                <div className="mt-2 flex gap-2">
-                  <button type="button" className="h-10 rounded-xl bg-primary px-3 text-primary-fg" onClick={() => void reviewDeposit({ data: { ref: row.ref, approve: true, amount: row.amount } }).then(reload)}>
-                    Approve
+            <li
+              key={String(row.id)}
+              id={`deposit-${row.ref}`}
+              className={`rounded-xl border p-3 text-sm ${highlight === row.ref ? "border-primary" : "border-border"}`}
+            >
+              <p>
+                {row.clientName ? `${row.clientName} · ` : ""}
+                {row.ref} · {row.currency} {row.amount} · {row.statusLabel || depositStatusLabel(row.status)}
+              </p>
+              {row.paymentMethodName ? <p className="text-xs text-muted">Method: {row.paymentMethodName}</p> : null}
+              {row.proof_name ? <p className="text-xs text-muted">Receipt: {row.proof_name}</p> : <p className="text-xs text-muted">No receipt uploaded yet.</p>}
+              {row.proof_data ? <a className="text-xs underline" href={row.proof_data} target="_blank" rel="noreferrer">View receipt</a> : null}
+              {row.status === "awaiting_payment_details" && (
+                <form
+                  className="mt-3 grid gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void attachDepositDetails({
+                      data: {
+                        depositId: row.id,
+                        label: attachLabel[row.id] ?? "",
+                        details: attachDetails[row.id] ?? "",
+                      },
+                    })
+                      .then(reload)
+                      .catch((caught) => setNote(caught instanceof Error ? caught.message : "Could not attach payment details."));
+                  }}
+                >
+                  <p className="text-xs text-muted">Awaiting payment details</p>
+                  <input
+                    value={attachLabel[row.id] ?? ""}
+                    onChange={(event) => setAttachLabel((current) => ({ ...current, [row.id]: event.target.value }))}
+                    placeholder="Agent or payment account label"
+                    className="h-11 rounded-xl border border-border bg-surface-2 px-3"
+                  />
+                  <textarea
+                    value={attachDetails[row.id] ?? ""}
+                    onChange={(event) => setAttachDetails((current) => ({ ...current, [row.id]: event.target.value }))}
+                    placeholder="Account details the Client should pay to"
+                    className="min-h-20 rounded-xl border border-border bg-surface-2 px-3 py-2"
+                  />
+                  <button type="submit" className="h-10 rounded-xl bg-primary px-3 text-primary-fg">
+                    Attach payment details
                   </button>
-                  <button type="button" className="h-10 rounded-xl border border-border px-3" onClick={() => void reviewDeposit({ data: { ref: row.ref, approve: false, note: "Rejected" } }).then(reload)}>
+                </form>
+              )}
+              {row.status === "receipt_uploaded" && (
+                <div className="mt-2 grid gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="h-10 rounded-xl bg-primary px-3 text-primary-fg" onClick={() => void reviewDeposit({ data: { ref: row.ref, approve: true, amount: row.amount } }).then(reload)}>
+                      Confirm
+                    </button>
+                  </div>
+                  <input
+                    value={rejectReason[row.id] ?? ""}
+                    onChange={(event) => setRejectReason((current) => ({ ...current, [row.id]: event.target.value }))}
+                    placeholder="Rejection reason"
+                    className="h-11 rounded-xl border border-border bg-surface-2 px-3"
+                  />
+                  <button
+                    type="button"
+                    className="h-10 rounded-xl border border-border px-3"
+                    onClick={() =>
+                      void reviewDeposit({ data: { ref: row.ref, approve: false, note: rejectReason[row.id] || "" } })
+                        .then(reload)
+                        .catch((caught) => setNote(caught instanceof Error ? caught.message : "Could not reject the deposit."))
+                    }
+                  >
                     Reject
                   </button>
                 </div>
               )}
+              {(row.status === "awaiting_payment" || row.status === "awaiting_payment_details") && (
+                <div className="mt-2 grid gap-2">
+                  <input
+                    value={rejectReason[row.id] ?? ""}
+                    onChange={(event) => setRejectReason((current) => ({ ...current, [row.id]: event.target.value }))}
+                    placeholder="Rejection reason"
+                    className="h-11 rounded-xl border border-border bg-surface-2 px-3"
+                  />
+                  <button
+                    type="button"
+                    className="h-10 w-fit rounded-xl border border-border px-3"
+                    onClick={() =>
+                      void reviewDeposit({ data: { ref: row.ref, approve: false, note: rejectReason[row.id] || "" } })
+                        .then(reload)
+                        .catch((caught) => setNote(caught instanceof Error ? caught.message : "Could not reject the deposit."))
+                    }
+                  >
+                    Reject
+                  </button>
+                </div>
+              )}
+              {row.decisionNote ? <p className="mt-2 text-xs text-muted">{row.decisionNote}</p> : null}
             </li>
           ))}
         </ul>

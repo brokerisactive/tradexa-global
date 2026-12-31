@@ -225,7 +225,9 @@ export const createAdmin = createServerFn({ method: "POST" })
     const email = String(data?.email ?? "").trim().toLowerCase();
     const name = String(data?.name ?? "").trim();
     const password = String(data?.password ?? "");
-    const referrerCode = String(data?.referrerCode ?? "").trim().toUpperCase();
+    const referrerCode = String(data?.referrerCode ?? "")
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .toUpperCase();
     const verificationCode = String(data?.verificationCode ?? "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email.");
     if (name.length < 2) throw new Error("Enter a name.");
