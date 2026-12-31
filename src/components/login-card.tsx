@@ -8,6 +8,8 @@ import {
   resolveLoginEmail,
   saveSignupReferrer,
 } from "@/lib/auth/login.functions";
+import { getReferrerCodeExample } from "@/lib/referrer-example.functions";
+import { referrerExampleHint } from "@/lib/referrer-example";
 import { finishGoogleOnboarding } from "@/lib/auth/onboarding.functions";
 import type { OnboardingStatus } from "@/lib/auth/onboarding";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
@@ -76,6 +78,7 @@ export function LoginCard({
   const [email, setEmail] = useState(onboarding?.email ?? "");
   const [referrerCode, setReferrerCode] = useState(normalizeReferrerCode(onboarding?.referrerCode));
   const [referrerError, setReferrerError] = useState<string | null>(null);
+  const [referrerExample, setReferrerExample] = useState<string | null>(null);
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -140,6 +143,20 @@ export function LoginCard({
     if (typeof document === "undefined") return;
     document.title = mode === "up" || completingGoogle ? "Open an account · Tradexa Global" : "Sign in · Tradexa Global";
   }, [mode, completingGoogle]);
+
+  useEffect(() => {
+    let live = true;
+    void getReferrerCodeExample()
+      .then((result) => {
+        if (live) setReferrerExample(result.example);
+      })
+      .catch(() => {
+        if (live) setReferrerExample(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -621,6 +638,9 @@ export function LoginCard({
               className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
               placeholder="Enter referrer code"
             />
+            {referrerExampleHint(referrerExample) && (
+              <p className="text-xs text-muted">{referrerExampleHint(referrerExample)}</p>
+            )}
             {referrerError && <p className="text-sm text-down">{referrerError}</p>}
             {!onboarding?.hasPassword ? passwordField : null}
             {error && <p className="text-sm text-down">{error}</p>}
@@ -670,6 +690,9 @@ export function LoginCard({
               className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
               placeholder="Enter referrer code"
             />
+            {referrerExampleHint(referrerExample) && (
+              <p className="text-xs text-muted">{referrerExampleHint(referrerExample)}</p>
+            )}
             {referrerError && <p className="text-sm text-down">{referrerError}</p>}
             {passwordField}
             {error && <p className="text-sm text-down">{error}</p>}
