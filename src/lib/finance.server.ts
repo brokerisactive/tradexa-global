@@ -140,7 +140,7 @@ export async function ensureFinance(clientId: string) {
   }
 }
 
-async function writeLedger(input: {
+export async function writeLedger(input: {
   clientId: string;
   category: string;
   currency: string;
@@ -355,7 +355,7 @@ async function consumeLocked(clientId: string, currency: string, amount: number)
   if (!rows[0]) throw new Error("Locked funds are missing.");
 }
 
-async function creditAvailable(clientId: string, currency: string, amount: number) {
+export async function creditAvailable(clientId: string, currency: string, amount: number) {
   await ensureFinance(clientId);
   const sql = await getSql();
   await sql.query(
@@ -669,48 +669,18 @@ export async function requestDeposit(input: {
   currency: string;
   amount: number;
   autoMt5Id?: string | null;
+  paymentMethodId?: string | null;
 }) {
-  const gate = await loadClientGate(input.clientId);
-  assertFinancialAction("deposit", gate.verification, gate.account);
-  await ensureFinance(input.clientId);
-  const local = await allowedCurrenciesFor(input.clientId);
-  assertAllowedRealCurrency(input.currency, local);
-  if (input.autoMt5Id) {
-    const account = await getMt5Adapter().getAccount(input.autoMt5Id);
-    assertDepositAutoTransferTarget(account, input.clientId);
-  }
-  const sql = await getSql();
-  const id = crypto.randomUUID();
-  const ref = makeLedgerRef();
-  await sql.query(
-    `
-    insert into deposit_requests (id, ref, client_id, currency, amount, status, auto_mt5_id)
-    values ($1,$2,$3,$4,$5,'pending',$6)
-    `,
-    [id, ref, input.clientId, input.currency.toUpperCase(), input.amount, input.autoMt5Id ?? null],
-  );
-  return {
-    id,
-    ref,
-    status: "pending",
-    payment: await paymentDetailsFor(input.clientId, input.currency),
-  };
+  const { createClientDeposit, listPaymentMethods } = await import("@/lib/deposit.server");
+  const methods = await listPaymentMethods(false);
+  const paymentMethodId = input.paymentMethodId || methods[0]?.id;
+  if (!paymentMethodId) throw new Error("Choose a payment method.");
+  return createClientDeposit({ ...input, paymentMethodId });
 }
 
 export async function attachDepositProof(clientId: string, depositId: string, fileName: string, fileData: string) {
-  if (fileData.length > 1_800_000) throw new Error("Proof file is too large.");
-  const sql = await getSql();
-  const rows = await sql.query<{ id: string }>(
-    `
-    update deposit_requests
-    set proof_name = $3, proof_data = $4
-    where id = $1 and client_id = $2 and status = 'pending'
-    returning id
-    `,
-    [depositId, clientId, fileName.slice(0, 120), fileData],
-  );
-  if (!rows[0]) throw new Error("That deposit request is not open.");
-  return { ok: true };
+  const { attachDepositReceipt } = await import("@/lib/deposit.server");
+  return attachDepositReceipt(clientId, depositId, fileName, fileData);
 }
 
 export async function confirmDeposit(input: {
@@ -720,84 +690,16 @@ export async function confirmDeposit(input: {
   note?: string | null;
   eventId?: string | null;
 }) {
-  const sql = await getSql();
-  if (input.eventId) {
-    const seen = await sql<{ id: string }>`select id from payment_webhook_events where event_id = ${input.eventId}`;
-    if (seen[0]) return { ok: true, duplicate: true };
-  }
-  const rows = await sql<{
-    id: string;
-    client_id: string;
-    currency: string;
-    amount: number | string;
-    status: string;
-    auto_mt5_id: string | null;
-    ref: string;
-  }>`
-    select id, client_id, currency, amount, status, auto_mt5_id, ref
-    from deposit_requests where ref = ${input.depositRef}
-  `;
-  const deposit = rows[0];
-  if (!deposit) throw new Error("Unknown deposit reference.");
-  if (deposit.status === "approved") return { ok: true, duplicate: true };
-  if (deposit.status !== "pending") throw new Error("That deposit is not pending.");
-  if (Math.abs(num(deposit.amount) - input.amount) > 0.009) throw new Error("Confirmed amount does not match the deposit request.");
-  await assertStaffScope(input.actor, deposit.client_id);
-
-  const updated = await sql.query<{ id: string }>(
-    `
-    update deposit_requests
-    set status = 'approved', decided_by = $2, decided_at = now(), decision_note = $3
-    where id = $1 and status = 'pending'
-    returning id
-    `,
-    [deposit.id, input.actor.userId, input.note ?? null],
-  );
-  if (!updated[0]) return { ok: true, duplicate: true };
-
-  await creditAvailable(deposit.client_id, deposit.currency, num(deposit.amount));
-  await writeLedger({
-    clientId: deposit.client_id,
-    category: "Deposit",
-    currency: deposit.currency,
-    amount: num(deposit.amount),
-    actorId: input.actor.userId,
-    actorName: input.actor.name,
-    note: input.note ?? `Deposit ${deposit.ref}`,
-    ref: deposit.ref,
+  const { confirmClientDeposit } = await import("@/lib/deposit.server");
+  return confirmClientDeposit({
+    ...input,
+    requireReceipt: !input.eventId,
   });
-  if (input.eventId) {
-    await sql.query(
-      `insert into payment_webhook_events (id, event_id, deposit_ref, amount) values ($1,$2,$3,$4)`,
-      [crypto.randomUUID(), input.eventId, deposit.ref, input.amount],
-    );
-  }
-  if (deposit.auto_mt5_id) {
-    const autoAccount = await getMt5Adapter().getAccount(deposit.auto_mt5_id);
-    assertDepositAutoTransferTarget(autoAccount, deposit.client_id);
-    await transferWalletToMt5({
-      clientId: deposit.client_id,
-      accountId: deposit.auto_mt5_id,
-      currency: deposit.currency,
-      amount: num(deposit.amount),
-      idempotencyKey: `auto-${deposit.ref}`,
-    });
-  }
-  return { ok: true, duplicate: false };
 }
 
 export async function rejectDeposit(depositRef: string, actor: Viewer, note: string) {
-  const sql = await getSql();
-  const rows = await sql<{ id: string; client_id: string; status: string }>`
-    select id, client_id, status from deposit_requests where ref = ${depositRef}
-  `;
-  if (!rows[0] || rows[0].status !== "pending") throw new Error("That deposit is not pending.");
-  await assertStaffScope(actor, rows[0].client_id);
-  await sql.query(
-    `update deposit_requests set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1`,
-    [rows[0].id, actor.userId, note],
-  );
-  return { ok: true };
+  const { rejectClientDeposit } = await import("@/lib/deposit.server");
+  return rejectClientDeposit(depositRef, actor, note);
 }
 
 export async function requestWithdrawal(input: {
@@ -1021,17 +923,16 @@ export async function loadManagedCustomerFinance(viewer: Viewer, clientId: strin
   await assertCanManageClient(viewer, clientId);
   await ensureFinance(clientId);
   const sql = await getSql();
-  const depositRows = await sql.query<{
-    id: string;
-    ref: string;
-    currency: string;
-    amount: number | string;
-    status: string;
-    proof_name: string | null;
-  }>(
-    `select id, ref, currency, amount, status, proof_name from deposit_requests where client_id = $1 order by created_at desc limit 40`,
-    [clientId],
-  );
+  const { listClientDeposits } = await import("@/lib/deposit.server");
+  const depositViews = await listClientDeposits(clientId);
+  const depositRows = depositViews.map((row) => ({
+    id: row.id,
+    ref: row.ref,
+    currency: row.currency,
+    amount: row.amount,
+    status: row.status,
+    proof_name: row.proofName,
+  }));
   const withdrawalRows = await sql.query<{
     id: string;
     ref: string;
@@ -1150,7 +1051,8 @@ export async function listTicketMessages(ticketId: string, viewer: Viewer) {
 }
 
 export async function listPendingDeposits(viewer: Viewer) {
-  return listScoped(viewer, "deposit_requests");
+  const { listStaffDeposits } = await import("@/lib/deposit.server");
+  return listStaffDeposits(viewer);
 }
 
 export async function listPendingWithdrawals(viewer: Viewer) {

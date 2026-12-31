@@ -5,6 +5,7 @@ import type { AdminDirectoryEntry, TechnicianDirectory } from "@/lib/admin-clien
 import { createAdmin, getViewer, sendAdminCode, setRole } from "@/lib/orders.functions";
 import { createReferrerCode, updateReferrerCode } from "@/lib/rules.functions";
 import { saveAdminPaymentAccount } from "@/lib/finance.functions";
+import { ReferrerCodeInput } from "@/components/referrer-code-input";
 import type { Viewer } from "@/lib/orders.types";
 import { roleLabel } from "@/lib/role-labels";
 
@@ -113,7 +114,7 @@ export function ManageAdminsPage() {
             required
           />
           <input type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="Temporary password" minLength={8} className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
-          <input value={adminCode} onChange={(e) => setAdminCode(e.target.value)} placeholder="Admin referrer code (e.g. ADMIN01)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
+          <ReferrerCodeInput value={adminCode} onChange={setAdminCode} placeholder="Admin referrer code (e.g. ADMIN01)" className="h-11 rounded-xl border border-border bg-surface-2 px-3" required />
           <input
             value={adminVerifyCode}
             onChange={(e) => setAdminVerifyCode(e.target.value.replace(/\D+/g, "").slice(0, 6))}
@@ -307,7 +308,7 @@ export function ManageAdminDetailPage({ adminId }: { adminId: string }) {
               ))}
             </ul>
             <form onSubmit={(event) => void addCode(event)} className="mt-3 flex flex-col gap-2 sm:flex-row">
-              <input value={newCode} onChange={(e) => setNewCode(e.target.value)} placeholder="New Admin referrer code" className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3" />
+              <ReferrerCodeInput value={newCode} onChange={setNewCode} placeholder="New Admin referrer code" className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3" />
               <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm font-medium text-primary-fg">Add referrer code</button>
             </form>
           </section>

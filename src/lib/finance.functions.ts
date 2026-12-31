@@ -157,13 +157,15 @@ export const lookupRecipient = createServerFn({ method: "POST" })
 
 export const startDeposit = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { currency: string; amount: number; autoMt5Id?: string | null }) => ({
+  .validator((data: { currency: string; amount: number; paymentMethodId: string; autoMt5Id?: string | null }) => ({
     currency: String(data.currency ?? "USD").toUpperCase(),
     amount: amountOf(data.amount),
+    paymentMethodId: String(data.paymentMethodId ?? ""),
     autoMt5Id: data.autoMt5Id ? String(data.autoMt5Id) : null,
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
+    if (!data.paymentMethodId) throw new Error("Choose a payment method.");
     return requestDeposit({ clientId: clientIdOf(viewer), ...data });
   });
 
@@ -284,20 +286,32 @@ export const getAdminFinance = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
-    const deposits = (await listPendingDeposits(viewer)) as Array<Record<string, unknown>>;
+    const deposits = await listPendingDeposits(viewer);
     const withdrawals = (await listPendingWithdrawals(viewer)) as Array<Record<string, unknown>>;
     const verifications = (await listVerificationQueue(viewer)) as Array<Record<string, unknown>>;
     const tickets = await listTickets(viewer);
+    const { listNotifications, listPaymentMethods, unreadNotificationCount } = await import("@/lib/deposit.server");
     return {
       deposits: deposits.map((row) => ({
         id: text(row.id),
         ref: text(row.ref),
+        clientId: text(row.clientId),
+        clientName: text(row.clientName),
         currency: text(row.currency),
         amount: num(row.amount),
         status: text(row.status),
-        proof_name: text(row.proof_name),
-        proof_data: text(row.proof_data),
+        statusLabel: text(row.statusLabel),
+        paymentMethodName: text(row.paymentMethodName),
+        paymentLabel: text(row.paymentLabel),
+        paymentDetails: text(row.paymentDetails),
+        expiresAt: text(row.expiresAt),
+        proof_name: text(row.proofName),
+        proof_data: text(row.proofData),
+        decisionNote: text(row.decisionNote),
       })),
+      methods: await listPaymentMethods(true),
+      notifications: await listNotifications(viewer.userId),
+      unreadNotifications: await unreadNotificationCount(viewer.userId),
       withdrawals: withdrawals.map((row) => ({
         id: text(row.id),
         ref: text(row.ref),
@@ -334,7 +348,8 @@ export const reviewDeposit = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     if (data.approve) return confirmDeposit({ depositRef: data.ref, amount: data.amount, actor: viewer, note: data.note });
-    return rejectDeposit(data.ref, viewer, data.note || "Rejected");
+    if (data.note.trim().length < 2) throw new Error("Add a rejection reason.");
+    return rejectDeposit(data.ref, viewer, data.note);
   });
 
 export const reviewWithdrawal = createServerFn({ method: "POST" })
@@ -451,4 +466,81 @@ export const getDepositPaymentHint = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     return paymentDetailsFor(clientIdOf(viewer), data.currency);
+  });
+
+export const getDepositHome = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { depositHomeForClient } = await import("@/lib/deposit.server");
+    return depositHomeForClient(clientIdOf(viewer));
+  });
+
+export const getClientDepositRequest = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { depositId: string }) => ({ depositId: String(data.depositId ?? "") }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { getClientDeposit } = await import("@/lib/deposit.server");
+    return getClientDeposit(clientIdOf(viewer), data.depositId);
+  });
+
+export const attachDepositDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { depositId: string; label: string; details: string }) => ({
+    depositId: String(data.depositId ?? ""),
+    label: String(data.label ?? "").trim(),
+    details: String(data.details ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { attachDepositPaymentDetails } = await import("@/lib/deposit.server");
+    return attachDepositPaymentDetails(viewer, data);
+  });
+
+export const saveManagedPaymentMethod = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { id?: string | null; name: string; active?: boolean }) => ({
+    id: data.id ? String(data.id) : null,
+    name: String(data.name ?? "").trim(),
+    active: data.active !== false,
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { savePaymentMethod } = await import("@/lib/deposit.server");
+    return savePaymentMethod(viewer, data);
+  });
+
+export const saveManagedClientPaymentDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { clientId: string; currency?: string | null; methodId?: string | null; label: string; details: string }) => ({
+    clientId: String(data.clientId ?? ""),
+    currency: data.currency ? String(data.currency).toUpperCase() : null,
+    methodId: data.methodId ? String(data.methodId) : null,
+    label: String(data.label ?? "").trim(),
+    details: String(data.details ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { saveClientPaymentDetails } = await import("@/lib/deposit.server");
+    return saveClientPaymentDetails(viewer, data);
+  });
+
+export const getInboxNotifications = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { listNotifications, unreadNotificationCount } = await import("@/lib/deposit.server");
+    return {
+      notifications: await listNotifications(viewer.userId),
+      unread: await unreadNotificationCount(viewer.userId),
+    };
+  });
+
+export const markInboxRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { markNotificationsRead } = await import("@/lib/deposit.server");
+    return markNotificationsRead(viewer.userId);
   });

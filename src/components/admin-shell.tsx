@@ -16,6 +16,7 @@ import type { Viewer } from "@/lib/orders.types";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { roleLabel } from "@/lib/role-labels";
+import { getInboxNotifications } from "@/lib/finance.functions";
 
 type NavItemDef = {
   to: "/admin" | "/admin/admins" | "/admin/clients" | "/admin/signals" | "/admin/activity" | "/admin/finance" | "/desk" | "/admin/settings";
@@ -61,7 +62,14 @@ export function AdminShell({
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [open, setOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
   const nav = role === "technician" ? TECHNICIAN_NAV : ADMIN_NAV;
+
+  useEffect(() => {
+    void getInboxNotifications()
+      .then((inbox) => setUnread(inbox.unread))
+      .catch(() => setUnread(0));
+  }, [pathname]);
 
   useEffect(() => {
     setOpen(false);
@@ -73,7 +81,12 @@ export function AdminShell({
         <SidebarBrand role={role} />
         <nav className="flex flex-1 flex-col gap-1 p-3" aria-label={roleLabel(role)}>
           {nav.map((item) => (
-            <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
+            <NavItem
+              key={item.to}
+              item={item}
+              active={navActive(pathname, item.to, item.match)}
+              badge={item.to === "/admin/finance" ? unread : 0}
+            />
           ))}
         </nav>
         {accountMenu && (
@@ -114,7 +127,12 @@ export function AdminShell({
               </div>
               <nav className="flex flex-1 flex-col gap-1 p-3" aria-label={roleLabel(role)}>
                 {nav.map((item) => (
-                  <NavItem key={item.to} item={item} active={navActive(pathname, item.to, item.match)} />
+                  <NavItem
+              key={item.to}
+              item={item}
+              active={navActive(pathname, item.to, item.match)}
+              badge={item.to === "/admin/finance" ? unread : 0}
+            />
                 ))}
               </nav>
             </aside>
@@ -139,9 +157,11 @@ function SidebarBrand({ compact = false, role = "admin" }: { compact?: boolean; 
 function NavItem({
   item,
   active,
+  badge = 0,
 }: {
   item: NavItemDef;
   active: boolean;
+  badge?: number;
 }) {
   const Icon = item.icon;
   return (
@@ -152,7 +172,12 @@ function NavItem({
       }`}
     >
       <Icon className="size-4 shrink-0" />
-      {item.label}
+      <span className="flex-1">{item.label}</span>
+      {badge > 0 && (
+        <span className="grid min-w-5 place-items-center rounded-full bg-down px-1.5 text-[11px] text-white">
+          {badge}
+        </span>
+      )}
     </Link>
   );
 }

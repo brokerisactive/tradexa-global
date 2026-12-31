@@ -13,6 +13,8 @@ import type { OnboardingStatus } from "@/lib/auth/onboarding";
 import { isTechnicianIdentity } from "@/lib/technician-identity";
 import { AFTER_AUTH_PATH } from "@/lib/post-login";
 import { COUNTRY_OPTIONS, findCountry } from "@/lib/currency";
+import { ReferrerCodeInput } from "@/components/referrer-code-input";
+import { normalizeReferrerCode } from "@/lib/referrer-code";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
@@ -62,7 +64,7 @@ export function LoginCard({
   const [phoneCountryCode, setPhoneCountryCode] = useState(onboarding?.phoneCountryCode || "234");
   const [phone, setPhone] = useState(localPhone(onboarding?.phone ?? "", onboarding?.phoneCountryCode || "234"));
   const [email, setEmail] = useState(onboarding?.email ?? "");
-  const [referrerCode, setReferrerCode] = useState(onboarding?.referrerCode ?? "");
+  const [referrerCode, setReferrerCode] = useState(normalizeReferrerCode(onboarding?.referrerCode));
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -107,12 +109,22 @@ export function LoginCard({
     if (onboarding.phoneCountryCode) setPhoneCountryCode(onboarding.phoneCountryCode);
     setPhone(localPhone(onboarding.phone, onboarding.phoneCountryCode || "234"));
     setEmail(onboarding.email);
-    setReferrerCode(onboarding.referrerCode);
+    setReferrerCode(normalizeReferrerCode(onboarding.referrerCode));
     if (onboarding.step === "verify_email") {
       setPendingEmail(onboarding.email);
       setStep(3);
     }
   }, [onboarding]);
+
+  useEffect(() => {
+    const fromUrl = normalizeReferrerCode(new URLSearchParams(window.location.search).get("ref"));
+    if (fromUrl) setReferrerCode((current) => current || fromUrl);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title = mode === "up" || completingGoogle ? "Open an account · Tradexa Global" : "Sign in · Tradexa Global";
+  }, [mode, completingGoogle]);
 
   useEffect(() => {
     let live = true;
@@ -262,7 +274,7 @@ export function LoginCard({
       await holdForVerify(email.trim());
       setStep(3);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Sign-up failed.");
+      setError(caught instanceof Error ? caught.message : "Could not open that account.");
     } finally {
       setBusy(false);
     }
@@ -487,7 +499,7 @@ export function LoginCard({
           <label className="text-xs text-muted">Email</label>
           <input type="email" value={email} readOnly className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none" />
           <label className="text-xs text-muted">Referrer code (required)</label>
-          <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
+          <ReferrerCodeInput value={referrerCode} onChange={setReferrerCode} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
           {!onboarding?.hasPassword ? (
             <>
               <label className="text-xs text-muted">Set password</label>
@@ -534,7 +546,7 @@ export function LoginCard({
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Referrer code (required)</label>
-            <input value={referrerCode} onChange={(e) => setReferrerCode(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
+            <ReferrerCodeInput value={referrerCode} onChange={setReferrerCode} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
             <div ref={captchaRef} className="mt-2" />
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>
@@ -557,7 +569,7 @@ export function LoginCard({
             </div>
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
-              {busy ? "Creating…" : "Create account & send verification"}
+              {busy ? "Opening…" : "Open an account"}
             </button>
             <button type="button" onClick={() => setStep(1)} className="text-sm text-muted">Back</button>
           </form>
@@ -613,7 +625,7 @@ export function LoginCard({
           }}
           className="mt-3 text-sm text-muted hover:text-fg"
         >
-          {mode === "up" ? "Already have an account? Sign in" : "New here? Create an account"}
+          {mode === "up" ? "Already have an account? Sign in" : "New here? Open an account"}
         </button>
       )}
     </div>

@@ -1,21 +1,167 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { getWalletHome, startDeposit, uploadDepositProof } from "@/lib/finance.functions";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  getClientDepositRequest,
+  getDepositHome,
+  getInboxNotifications,
+  startDeposit,
+  uploadDepositProof,
+} from "@/lib/finance.functions";
 import { formatMoney } from "@/lib/currency";
-import { liveTradingAccounts } from "@/lib/demo-isolation";
+import {
+  DEPOSIT_READY_MESSAGE,
+  DEPOSIT_WAITING_MESSAGE,
+  formatCountdown,
+  remainingMs,
+} from "@/lib/deposit-flow";
 
-export function CustomerDeposit() {
-  const [currency, setCurrency] = useState("USD");
-  const [amount, setAmount] = useState("100");
-  const [autoMt5Id, setAutoMt5Id] = useState("");
-  const [accounts, setAccounts] = useState<Array<{ id: string; login: string; kind: string; currency: string }>>([]);
-  const [currencies, setCurrencies] = useState<string[]>(["USD"]);
-  const [request, setRequest] = useState<Awaited<ReturnType<typeof startDeposit>> | null>(null);
+type Home = Awaited<ReturnType<typeof getDepositHome>>;
+type Deposit = Home["deposits"][number];
+
+function useCountdown(expiresAt: string | null, serverNow: string | null) {
+  const offset = useMemo(() => {
+    if (!serverNow) return 0;
+    return Date.parse(serverNow) - Date.now();
+  }, [serverNow]);
+  const [now, setNow] = useState(() => Date.now() + offset);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now() + offset), 1000);
+    return () => window.clearInterval(timer);
+  }, [offset]);
+
+  if (!expiresAt) return null;
+  return formatCountdown(remainingMs(expiresAt, new Date(now)));
+}
+
+function DepositPanel({
+  deposit,
+  onRefresh,
+  onNewRequest,
+}: {
+  deposit: Deposit;
+  onRefresh: (next: Deposit) => void;
+  onNewRequest: () => void;
+}) {
+  const countdown = useCountdown(deposit.expiresAt, deposit.serverNow);
   const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
-    void getWalletHome().then((home) => {
-      setAccounts(liveTradingAccounts(home.accounts));
-      setCurrencies(home.wallet.balances.map((row) => row.currency));
+    if (deposit.status !== "awaiting_payment_details" && deposit.status !== "awaiting_payment") return;
+    const timer = window.setInterval(() => {
+      void getClientDepositRequest({ data: { depositId: deposit.id } }).then(onRefresh).catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [deposit.id, deposit.status, onRefresh]);
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setNote(null);
+    try {
+      const reader = new FileReader();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Could not read that file."));
+        reader.readAsDataURL(file);
+      });
+      const next = await uploadDepositProof({
+        data: { depositId: deposit.id, fileName: file.name, fileData: dataUrl },
+      });
+      onRefresh(next as Deposit);
+      setNote("Receipt uploaded. Your Admin will confirm the payment before the Real wallet is credited.");
+    } catch (caught) {
+      setNote(caught instanceof Error ? caught.message : "Could not upload the receipt.");
+      const latest = await getClientDepositRequest({ data: { depositId: deposit.id } }).catch(() => null);
+      if (latest) onRefresh(latest);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-sm">
+      <p className="text-xs tracking-[0.18em] text-white/50 uppercase">Deposit request</p>
+      <p className="mt-2 font-medium">
+        {deposit.ref} · {formatMoney(deposit.amount, deposit.currency)} · {deposit.statusLabel}
+      </p>
+      {deposit.paymentMethodName && <p className="mt-1 text-white/60">Payment method: {deposit.paymentMethodName}</p>}
+
+      {deposit.status === "awaiting_payment_details" && (
+        <p className="mt-3 text-white/80">{DEPOSIT_WAITING_MESSAGE}</p>
+      )}
+
+      {deposit.status === "awaiting_payment" && (
+        <>
+          <p className="mt-3 text-white/80">{DEPOSIT_READY_MESSAGE}</p>
+          {countdown && (
+            <p className="mt-3 font-display text-3xl tabular-nums" aria-live="polite">
+              {countdown}
+            </p>
+          )}
+          {deposit.paymentLabel && <p className="mt-3 font-medium">{deposit.paymentLabel}</p>}
+          {deposit.paymentDetails && <p className="mt-1 whitespace-pre-wrap text-white/70">{deposit.paymentDetails}</p>}
+          <label className="mt-3 block text-xs text-white/50">
+            Upload deposit receipt
+            <input
+              type="file"
+              accept="image/*,.pdf,application/pdf"
+              className="mt-2 block"
+              onChange={(event) => void onFile(event.target.files?.[0])}
+            />
+          </label>
+        </>
+      )}
+
+      {deposit.status === "receipt_uploaded" && (
+        <p className="mt-3 text-white/80">Receipt uploaded / Pending confirmation. The Real wallet is credited only after confirmation.</p>
+      )}
+      {deposit.status === "confirmed" && (
+        <p className="mt-3 text-white/80">This deposit was confirmed and credited to your Real wallet.</p>
+      )}
+      {deposit.status === "rejected" && (
+        <p className="mt-3 text-white/80">This deposit was rejected{deposit.decisionNote ? `: ${deposit.decisionNote}` : "."}</p>
+      )}
+      {deposit.status === "expired" && (
+        <div className="mt-3 grid gap-3">
+          <p className="text-white/80">This deposit request has expired.</p>
+          <button type="button" className="h-11 rounded-xl bg-white text-sm font-medium text-black" onClick={onNewRequest}>
+            Create a new deposit request
+          </button>
+        </div>
+      )}
+      {note && <p className="mt-3 text-white/70">{note}</p>}
+    </section>
+  );
+}
+
+export function CustomerDeposit() {
+  const [home, setHome] = useState<Home | null>(null);
+  const [currency, setCurrency] = useState("USD");
+  const [amount, setAmount] = useState("100");
+  const [methodId, setMethodId] = useState("");
+  const [active, setActive] = useState<Deposit | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(true);
+  const [inbox, setInbox] = useState<Awaited<ReturnType<typeof getInboxNotifications>> | null>(null);
+
+  async function reload(selectId?: string) {
+    const next = await getDepositHome();
+    setHome(next);
+    setInbox(await getInboxNotifications().catch(() => null));
+    if (!methodId && next.methods[0]) setMethodId(next.methods[0].id);
+    if (!next.currencies.includes(currency) && next.currencies[0]) setCurrency(next.currencies[0]);
+    const chosen = selectId
+      ? next.deposits.find((row) => row.id === selectId || row.ref === selectId) ?? next.deposits[0] ?? null
+      : active
+        ? next.deposits.find((row) => row.id === active.id) ?? next.deposits[0] ?? null
+        : next.deposits.find((row) => row.status === "awaiting_payment" || row.status === "awaiting_payment_details") ?? null;
+    setActive(chosen);
+    if (chosen && (chosen.status === "awaiting_payment" || chosen.status === "awaiting_payment_details")) {
+      setShowForm(false);
+    }
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    void reload(params.get("ref") ?? undefined).catch((caught) => {
+      setNote(caught instanceof Error ? caught.message : "Deposit desk unavailable.");
     });
   }, []);
 
@@ -23,55 +169,121 @@ export function CustomerDeposit() {
     event.preventDefault();
     setNote(null);
     try {
-      setRequest(await startDeposit({ data: { currency, amount: Number(amount), autoMt5Id: autoMt5Id || null } }));
+      const created = await startDeposit({
+        data: { currency, amount: Number(amount), paymentMethodId: methodId },
+      });
+      setActive(created);
+      setShowForm(false);
+      await reload(created.id);
     } catch (caught) {
       setNote(caught instanceof Error ? caught.message : "Could not create the deposit request.");
     }
   }
 
-  async function onFile(file: File | undefined) {
-    if (!file || !request) return;
-    const fileData = await file.text().catch(() => "");
-    const reader = new FileReader();
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.onerror = () => reject(new Error("Could not read that file."));
-      reader.readAsDataURL(file);
-    });
-    await uploadDepositProof({ data: { depositId: request.id, fileName: file.name, fileData: dataUrl || fileData } });
-    setNote("Proof uploaded. Your Admin will confirm the payment before the wallet is credited.");
-  }
+  if (!home) return <p className="text-sm text-white/60">{note ?? "Loading deposit desk…"}</p>;
 
   return (
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Deposit Funds</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Deposit to your wallet</h1>
-        <p className="mt-2 text-sm text-white/60">Deposits credit the Real wallet only. Demo cannot be funded from a deposit. Auto-transfer is available for Real and Standard MT5 accounts.</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Deposit to your Real wallet</h1>
+        <p className="mt-2 text-sm text-white/60">
+          Deposits credit the Real wallet only. Demo cannot be funded from a deposit.
+        </p>
       </section>
-      <form onSubmit={(event) => void submit(event)} className="grid gap-2 rounded-2xl border border-white/10 bg-[#161616] p-4">
-        <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
-          {currencies.map((item) => <option key={item}>{item}</option>)}
-        </select>
-        <input value={amount} onChange={(e) => setAmount(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3" />
-        <select value={autoMt5Id} onChange={(e) => setAutoMt5Id(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
-          <option value="">Keep funds in the wallet after approval</option>
-          {accounts.filter((account) => account.currency === currency).map((account) => (
-            <option key={account.id} value={account.id}>Auto-transfer to {account.login} ({account.kind} · {account.currency})</option>
-          ))}
-        </select>
-        <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">Create deposit request</button>
-      </form>
-      {request && (
-        <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-sm">
-          <p>Deposit {request.ref} is pending.</p>
-          <p className="mt-2 font-medium">{request.payment.label}</p>
-          <p className="mt-1 whitespace-pre-wrap text-white/70">{request.payment.details}</p>
-          <p className="mt-2">Amount {formatMoney(Number(amount), currency)}</p>
-          <label className="mt-3 block text-xs text-white/50">
-            Upload proof of payment
-            <input type="file" accept="image/*,.pdf" className="mt-2 block" onChange={(e) => void onFile(e.target.files?.[0])} />
+
+      {showForm && (
+        <form onSubmit={(event) => void submit(event)} className="grid gap-3 rounded-2xl border border-white/10 bg-[#161616] p-4">
+          <label className="grid gap-1 text-xs text-white/50">
+            Currency
+            <select
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value)}
+              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white"
+            >
+              {home.currencies.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </select>
           </label>
+          <label className="grid gap-1 text-xs text-white/50">
+            Amount ({currency})
+            <input
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              inputMode="decimal"
+              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white"
+            />
+          </label>
+          <label className="grid gap-1 text-xs text-white/50">
+            Payment method
+            <select
+              value={methodId}
+              onChange={(event) => setMethodId(event.target.value)}
+              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white"
+            >
+              {home.methods.map((method) => (
+                <option key={method.id} value={method.id}>
+                  {method.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">
+            Create deposit request
+          </button>
+        </form>
+      )}
+
+      {active && (
+        <DepositPanel
+          deposit={active}
+          onRefresh={(next) => {
+            setActive(next);
+            void reload(next.id);
+          }}
+          onNewRequest={() => {
+            setActive(null);
+            setShowForm(true);
+          }}
+        />
+      )}
+
+      <section className="rounded-2xl border border-white/10 bg-[#161616] p-4">
+        <h2 className="text-lg font-semibold">Your deposit requests</h2>
+        <ul className="mt-3 grid gap-2">
+          {home.deposits.length === 0 && <li className="text-sm text-white/60">No deposit requests yet.</li>}
+          {home.deposits.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-3 text-left text-sm"
+                onClick={() => {
+                  setActive(row);
+                  setShowForm(row.status === "expired" || row.status === "confirmed" || row.status === "rejected");
+                }}
+              >
+                <span>
+                  {row.ref} · {formatMoney(row.amount, row.currency)}
+                </span>
+                <span className="text-white/60">
+                  {row.status === "awaiting_payment" ? "Awaiting payment" : row.statusLabel}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {inbox && inbox.notifications.length > 0 && (
+        <section className="rounded-2xl border border-white/10 bg-[#161616] p-4">
+          <h2 className="text-lg font-semibold">Notifications</h2>
+          <ul className="mt-3 grid gap-2">
+            {inbox.notifications.slice(0, 6).map((item) => (
+              <li key={item.id} className="text-sm text-white/70">
+                <span className="font-medium text-white">{item.title}</span> · {item.body}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {note && <p className="text-sm text-white/70">{note}</p>}

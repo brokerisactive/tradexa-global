@@ -1,8 +1,9 @@
 import { getSql } from "@/lib/db";
+import { assertAlphanumericReferrerCode } from "@/lib/referrer-code";
 
 /** Confirm a customer-entered referrer code belongs to an Admin. */
-export async function assertReferrerCode(code: string) {
-  if (code.length < 4) throw new Error("Enter a valid referrer code.");
+export async function assertReferrerCode(codeInput: string) {
+  const code = assertAlphanumericReferrerCode(codeInput);
   const sql = await getSql();
   const catalog = await sql<{ n: number | string }>`
     select (
@@ -15,13 +16,13 @@ export async function assertReferrerCode(code: string) {
     select rc.code
     from referrer_codes rc
     join staff s on s.user_id = rc.admin_user_id
-    where rc.code = ${code} and s.role = 'admin'
+    where upper(rc.code) = ${code} and s.role = 'admin'
     union
     select s.referrer_code as code
     from staff s
-    where s.referrer_code = ${code} and s.role = 'admin'
+    where upper(s.referrer_code) = ${code} and s.role = 'admin'
     limit 1
   `;
   if (!rows[0]) throw new Error("Enter a valid referrer code.");
-  return { ok: true as const, code };
+  return { ok: true as const, code: String(rows[0].code).toUpperCase() };
 }

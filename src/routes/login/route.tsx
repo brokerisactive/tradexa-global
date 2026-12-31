@@ -8,6 +8,9 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export const Route = createFileRoute("/login")({
   component: LoginPage,
+  head: () => ({
+    meta: [{ title: "Sign in · Tradexa Global" }],
+  }),
 });
 
 function LoginPage() {

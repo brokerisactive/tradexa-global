@@ -6,6 +6,8 @@
  * and referrer code are collected on the completion form.
  */
 
+import { normalizeReferrerCode } from "../referrer-code.ts";
+
 export const OAUTH_SIGNUP_COOKIE = "tradexa.oauth_signup";
 export const OAUTH_SIGNUP_MAX_AGE_SEC = 15 * 60;
 
@@ -30,7 +32,7 @@ function clip(value: unknown, max: number): string | undefined {
 /** Normalize and bound a signup draft so the cookie stays small and predictable. */
 export function normalizeOauthSignupDraft(input: OauthSignupDraft | null | undefined): OauthSignupDraft {
   const draft: OauthSignupDraft = {};
-  const referrerCode = clip(input?.referrerCode, 40)?.toUpperCase();
+  const referrerCode = normalizeReferrerCode(input?.referrerCode).slice(0, 40);
   if (referrerCode) draft.referrerCode = referrerCode;
   const firstName = clip(input?.firstName, 80);
   if (firstName) draft.firstName = firstName;

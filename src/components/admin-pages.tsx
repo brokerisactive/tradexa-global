@@ -35,6 +35,8 @@ import {
 import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
 import { CustomerPasswordCard } from "@/components/customer-password-card";
+import { getInboxNotifications, saveManagedClientPaymentDetails } from "@/lib/finance.functions";
+import { depositStatusLabel } from "@/lib/deposit-flow";
 import {
   ClientBalanceColumns,
   ClientBalanceDetail,
@@ -52,11 +54,13 @@ export function AdminOverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [notifications, setNotifications] = useState<Awaited<ReturnType<typeof getInboxNotifications>> | null>(null);
 
   async function load() {
     setRefreshing(true);
     try {
       setData(await getAdminHome());
+      setNotifications(await getInboxNotifications().catch(() => null));
       setError(null);
     } catch (caught) {
       setError(messageOf(caught));
@@ -148,6 +152,27 @@ export function AdminOverviewPage() {
           )}
         </section>
       )}
+
+      <section className="mt-5 rounded-2xl border border-border bg-surface p-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl">Deposit notifications</h2>
+          <Link to="/admin/finance" className="text-sm text-primary">
+            Open Finance
+          </Link>
+        </div>
+        {!notifications || notifications.notifications.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No deposit notifications yet.</p>
+        ) : (
+          <ul className="mt-3 grid gap-2">
+            {notifications.notifications.slice(0, 6).map((item) => (
+              <li key={item.id} className="rounded-xl border border-border px-3 py-2 text-sm">
+                <p className="font-medium">{item.title}</p>
+                <p className="text-xs text-muted">{item.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-border bg-surface p-4">
@@ -556,16 +581,41 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
           </section>
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
+            <h2 className="font-display text-xl">Client payment details</h2>
+            <p className="mt-1 text-sm text-muted">Save payment details for this Client. The next matching deposit request can show them immediately.</p>
+            <form
+              className="mt-3 grid gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                const currencyValue = String(new FormData(form).get("payCurrency") ?? "");
+                const labelValue = String(new FormData(form).get("payLabel") ?? "");
+                const detailsValue = String(new FormData(form).get("payDetails") ?? "");
+                void saveManagedClientPaymentDetails({
+                  data: { clientId, currency: currencyValue || null, label: labelValue, details: detailsValue },
+                })
+                  .then(() => setFlash("Client payment details saved."))
+                  .catch((caught) => setError(messageOf(caught)));
+              }}
+            >
+              <input name="payCurrency" placeholder="Currency or leave blank for general" className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm" />
+              <input name="payLabel" placeholder="Label" className="h-11 rounded-xl border border-border bg-surface-2 px-3 text-sm" />
+              <textarea name="payDetails" placeholder="Account details" className="min-h-20 rounded-xl border border-border bg-surface-2 px-3 py-2 text-sm" />
+              <button type="submit" className="h-11 rounded-xl bg-primary text-sm font-medium text-primary-fg">Save Client payment details</button>
+            </form>
+          </section>
+
+          <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-xl">Deposits</h2>
             <ul className="mt-3 grid gap-3">
               {(finance?.deposits ?? []).length === 0 && <li className="text-sm text-muted">No deposit requests.</li>}
               {(finance?.deposits ?? []).map((row) => (
                 <li key={String(row.id)} className="rounded-xl border border-border p-3 text-sm">
-                  <p>{String(row.ref)} · {String(row.currency)} {String(row.amount)} · {String(row.status)}</p>
-                  {String(row.status) === "pending" && (
+                  <p>{String(row.ref)} · {String(row.currency)} {String(row.amount)} · {depositStatusLabel(String(row.status))}</p>
+                  {String(row.status) === "receipt_uploaded" && (
                     <div className="mt-2 flex gap-2">
                       <button type="button" className="h-10 rounded-xl bg-primary px-3 text-primary-fg" onClick={() => void reviewDeposit({ data: { ref: String(row.ref), approve: true, amount: Number(row.amount) } }).then(load)}>
-                        Approve
+                        Confirm
                       </button>
                       <button type="button" className="h-10 rounded-xl border border-border px-3" onClick={() => void reviewDeposit({ data: { ref: String(row.ref), approve: false, note: "Rejected" } }).then(load)}>
                         Reject
