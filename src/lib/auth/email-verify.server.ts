@@ -4,6 +4,9 @@
  * Real mail goes out when RESEND_API_KEY is set. Without it (local preview),
  * the latest link is kept so the sign-up screen can show it.
  */
+import { rewriteVerifyUrl, VERIFY_CALLBACK_PATH } from "@/lib/auth/email-verify-link";
+import { recordVerificationSend } from "@/lib/auth/email-verify-link.server";
+
 const globalRef = globalThis as typeof globalThis & {
   __tradexaVerifyLinks__?: Map<string, string>;
 };
@@ -17,13 +20,19 @@ export function lastVerifyLink(email: string): string | null {
   return links().get(email.trim().toLowerCase()) ?? null;
 }
 
+export function publicVerifyUrl(url: string) {
+  return rewriteVerifyUrl(url, process.env.BETTER_AUTH_URL);
+}
+
 export async function deliverVerification(email: string, url: string) {
   const key = email.trim().toLowerCase();
-  links().set(key, url);
+  const publicUrl = publicVerifyUrl(url);
+  links().set(key, publicUrl);
+  await recordVerificationSend(key).catch(() => undefined);
 
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
-    console.info(`[tradexa] verify ${key} → ${url}`);
+    console.info(`[tradexa] verify ${key} → ${publicUrl}`);
     return;
   }
 
@@ -37,8 +46,8 @@ export async function deliverVerification(email: string, url: string) {
     body: JSON.stringify({
       from,
       to: [email],
-      subject: "Verify your Tradexa Global account",
-      html: `<p>Confirm your email to open the desk.</p><p><a href="${url}">Verify email</a></p>`,
+      subject: "Open your Tradexa Global account",
+      html: `<p>Use this link to verify your email and open your Tradexa Global account. The link works once and expires in 24 hours.</p><p><a href="${publicUrl}">Open an account</a></p>`,
     }),
   });
   if (!res.ok) {
@@ -46,3 +55,5 @@ export async function deliverVerification(email: string, url: string) {
     throw new Error(`Could not send the verification email (${res.status}): ${body.slice(0, 180)}`);
   }
 }
+
+export { VERIFY_CALLBACK_PATH };

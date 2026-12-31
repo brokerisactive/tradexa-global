@@ -308,7 +308,7 @@ export async function completeGoogleOnboarding(
     const { getRequest } = await import("@tanstack/react-start/server");
     const request = getRequest();
     await auth.api.sendVerificationEmail({
-      body: { email: next.email, callbackURL: "/login" },
+      body: { email: next.email, callbackURL: "/verify-email" },
       headers: request?.headers,
     });
   }

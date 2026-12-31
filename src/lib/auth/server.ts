@@ -226,6 +226,7 @@ export const auth = betterAuth({
         emailVerification: {
           sendOnSignUp: true,
           autoSignInAfterVerification: true,
+          expiresIn: 60 * 60 * 24,
           sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
             await deliverVerification(user.email, url);
           },

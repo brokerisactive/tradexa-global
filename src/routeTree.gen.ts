@@ -15,6 +15,7 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeskRouteImport } from './routes/desk'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminActivityRouteImport } from './routes/admin/activity'
 import { Route as AdminFinanceRouteImport } from './routes/admin/finance'
@@ -65,6 +66,11 @@ const LoginRouteRoute = LoginRouteRouteImport.update({
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyEmailRoute = VerifyEmailRouteImport.update({
+  id: '/verify-email',
+  path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRouteWithChildren
   '/desk': typeof DeskRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin/activity': typeof AdminActivityRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -207,6 +214,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRouteRoute
   '/desk': typeof DeskRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin/activity': typeof AdminActivityRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRouteWithChildren
   '/desk': typeof DeskRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin/activity': typeof AdminActivityRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -268,6 +277,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/desk'
     | '/reset-password'
+    | '/verify-email'
     | '/admin/activity'
     | '/admin/finance'
     | '/admin/settings'
@@ -295,6 +305,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/desk'
     | '/reset-password'
+    | '/verify-email'
     | '/admin/activity'
     | '/admin/finance'
     | '/admin/settings'
@@ -324,6 +335,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/desk'
     | '/reset-password'
+    | '/verify-email'
     | '/admin/activity'
     | '/admin/finance'
     | '/admin/settings'
@@ -354,6 +366,7 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRouteWithChildren
   DeskRoute: typeof DeskRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiPaymentsWebhookRoute: typeof ApiPaymentsWebhookRoute
 }
@@ -400,6 +413,13 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -617,6 +637,7 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRouteWithChildren,
   DeskRoute: DeskRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  VerifyEmailRoute: VerifyEmailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiPaymentsWebhookRoute: ApiPaymentsWebhookRoute,
 }

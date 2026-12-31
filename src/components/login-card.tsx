@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authClient, signIn } from "@/lib/auth/client";
-import { peekVerifyLink } from "@/lib/auth/verify.functions";
+import { correctPendingEmail, peekVerifyLink, resendClientVerification } from "@/lib/auth/verify.functions";
 import { verifyRecaptcha } from "@/lib/auth/captcha.functions";
 import {
   checkReferrerCode,
@@ -15,6 +15,7 @@ import { AFTER_AUTH_PATH } from "@/lib/post-login";
 import { COUNTRY_OPTIONS, findCountry } from "@/lib/currency";
 import { ReferrerCodeInput } from "@/components/referrer-code-input";
 import { normalizeReferrerCode } from "@/lib/referrer-code";
+import { VERIFY_CALLBACK_PATH } from "@/lib/auth/email-verify-link";
 
 const PENDING_KEY = "tradexa-verify-email";
 const SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY || process.env.RECAPTCHA_SITE_KEY || "";
@@ -65,10 +66,12 @@ export function LoginCard({
   const [phone, setPhone] = useState(localPhone(onboarding?.phone ?? "", onboarding?.phoneCountryCode || "234"));
   const [email, setEmail] = useState(onboarding?.email ?? "");
   const [referrerCode, setReferrerCode] = useState(normalizeReferrerCode(onboarding?.referrerCode));
+  const [referrerError, setReferrerError] = useState<string | null>(null);
 
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [identifier, setIdentifier] = useState("");
+  const [fixEmail, setFixEmail] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +90,7 @@ export function LoginCard({
 
   const captchaRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<number | null>(null);
+  const showCaptcha = Boolean(SITE_KEY) && (step === 2 || mode === "in" || forgot);
 
   useEffect(() => {
     if (completingGoogle) {
@@ -148,7 +152,8 @@ export function LoginCard({
   }, [pendingEmail]);
 
   useEffect(() => {
-    if (!SITE_KEY || !captchaRef.current) return;
+    widgetId.current = null;
+    if (!showCaptcha || !captchaRef.current) return;
 
     let cancelled = false;
 
@@ -157,12 +162,11 @@ export function LoginCard({
       if (window.grecaptcha && typeof window.grecaptcha.render === "function") {
         try {
           widgetId.current = window.grecaptcha.render(captchaRef.current, { sitekey: SITE_KEY });
-        } catch (e) {
-          // already rendered or container issue — ignore
+        } catch {
+          /* already rendered or container issue */
         }
         return;
       }
-      // script not ready yet — retry shortly
       window.setTimeout(tryRender, 300);
     }
 
@@ -182,10 +186,14 @@ export function LoginCard({
     return () => {
       cancelled = true;
       if (widgetId.current != null && window.grecaptcha) {
-        try { window.grecaptcha.reset(widgetId.current); } catch {}
+        try {
+          window.grecaptcha.reset(widgetId.current);
+        } catch {
+          /* ignore */
+        }
       }
     };
-  }, [mode, step, completingGoogle]);
+  }, [showCaptcha, mode, step, completingGoogle, forgot]);
 
   async function getCaptchaToken(): Promise<string> {
     if (!SITE_KEY) return "dev-bypass";
@@ -205,6 +213,7 @@ export function LoginCard({
       /* storage unavailable */
     }
     setPendingEmail(next);
+    setFixEmail(next);
     const peeked = await peekVerifyLink({ data: { email: next } }).catch(() => null);
     setVerifyLink(peeked?.link ?? null);
   }
@@ -222,33 +231,43 @@ export function LoginCard({
     if (completingGoogle && (!homeAddress.trim() || !city.trim() || !state.trim() || !country.trim() || !phoneCountryCode.trim())) {
       throw new Error("Please fill all required fields, including address, city, state, country, and phone number.");
     }
+    if (!completingGoogle && password.length < 8) {
+      throw new Error("Password must be at least 8 characters.");
+    }
+    if (completingGoogle && !onboarding?.hasPassword && password.length < 8) {
+      throw new Error("Password must be at least 8 characters.");
+    }
     return technicianSignup;
   }
 
-  async function continueToPassword(event: FormEvent) {
+  async function continueAfterReferrer(event: FormEvent) {
     event.preventDefault();
+    setError(null);
+    setReferrerError(null);
+    try {
+      const technicianSignup = requireSignupFields();
+      if (!technicianSignup) {
+        try {
+          await checkReferrerCode({ data: { code: referrerCode } });
+        } catch (caught) {
+          const message = caught instanceof Error ? caught.message : "Enter a valid referrer code.";
+          setReferrerError(message);
+          return;
+        }
+      }
+      setStep(2);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Please check the form and try again.");
+    }
+  }
+
+  async function createAccountAfterCaptcha(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
     setError(null);
     try {
       const token = await getCaptchaToken();
       await verifyRecaptcha({ data: { token } });
-      const technicianSignup = requireSignupFields();
-      if (!technicianSignup) await checkReferrerCode({ data: { code: referrerCode.trim() } });
-      setStep(2);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Verification failed.");
-      if (window.grecaptcha && widgetId.current != null) window.grecaptcha.reset(widgetId.current);
-    }
-  }
-
-  async function createAccount(event: FormEvent) {
-    event.preventDefault();
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
       const username = generateUsername(firstName, surname);
       const fullName = `${firstName.trim()} ${surname.trim()}`;
       const result = await authClient.signUp.email({
@@ -265,7 +284,7 @@ export function LoginCard({
         phone: `${phoneCountryCode.trim()}${phone.trim()}`,
         username,
         referrerCode: referrerCode.trim(),
-        callbackURL: AFTER_AUTH_PATH,
+        callbackURL: VERIFY_CALLBACK_PATH,
       } as any);
       if (result.error) throw new Error(result.error.message || "Could not create that account.");
       if (referrerCode.trim()) {
@@ -275,22 +294,19 @@ export function LoginCard({
       setStep(3);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not open that account.");
+      if (window.grecaptcha && widgetId.current != null) window.grecaptcha.reset(widgetId.current);
     } finally {
       setBusy(false);
     }
   }
 
-  async function finishGoogleSignup(event: FormEvent) {
+  async function finishGoogleAfterCaptcha(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
       const token = await getCaptchaToken();
-      const technicianSignup = requireSignupFields();
-      if (!technicianSignup) await checkReferrerCode({ data: { code: referrerCode.trim() } });
-      if (!onboarding?.hasPassword && password.length < 8) {
-        throw new Error("Password must be at least 8 characters.");
-      }
+      await verifyRecaptcha({ data: { token } });
       const next = await finishGoogleOnboarding({
         data: {
           firstName: firstName.trim(),
@@ -356,6 +372,7 @@ export function LoginCard({
         const message = result.error.message || "Those details did not match.";
         if (/verif/i.test(message)) {
           await holdForVerify(resolved.email);
+          setStep(3);
           throw new Error("Verify that email before signing in.");
         }
         throw new Error(message);
@@ -373,10 +390,25 @@ export function LoginCard({
     setBusy(true);
     setError(null);
     try {
-      await authClient.sendVerificationEmail({ email: pendingEmail, callbackURL: "/login" });
+      await resendClientVerification({ data: { email: pendingEmail } });
       await holdForVerify(pendingEmail);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not resend.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePendingEmail(event: FormEvent) {
+    event.preventDefault();
+    if (!pendingEmail) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await correctPendingEmail({ data: { currentEmail: pendingEmail, nextEmail: fixEmail } });
+      await holdForVerify(next.email);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not update that email.");
     } finally {
       setBusy(false);
     }
@@ -399,8 +431,9 @@ export function LoginCard({
     return (
       <div className={cardClass}>
         <div className="grid gap-3">
+          <h1 className="font-display text-3xl leading-none">Check your email</h1>
           <p className="text-sm">
-            Confirm <span className="font-medium">{pendingEmail}</span> before the desk opens.
+            We sent an account creation link to <span className="font-medium">{pendingEmail}</span>. Open that link to verify the email and sign in.
           </p>
           {verifyLink ? (
             <a
@@ -410,7 +443,7 @@ export function LoginCard({
               Open verification link
             </a>
           ) : (
-            <p className="text-sm text-muted">Check that inbox for the Tradexa Global link.</p>
+            <p className="text-sm text-muted">Check that inbox for the Tradexa Global link. It expires in 24 hours.</p>
           )}
           <button
             type="button"
@@ -420,6 +453,18 @@ export function LoginCard({
           >
             {busy ? "Sending…" : "Resend link"}
           </button>
+          <form onSubmit={(event) => void changePendingEmail(event)} className="grid gap-2">
+            <label className="text-xs text-muted">Wrong email? Enter the correct address</label>
+            <input
+              type="email"
+              value={fixEmail}
+              onChange={(event) => setFixEmail(event.target.value)}
+              className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+            />
+            <button type="submit" disabled={busy} className="h-11 rounded-xl border border-border text-sm disabled:opacity-40">
+              Update email and resend
+            </button>
+          </form>
           {error && <p className="text-sm text-down">{error}</p>}
         </div>
       </div>
@@ -448,6 +493,25 @@ export function LoginCard({
     </select>
   );
 
+  const passwordField = (
+    <>
+      <label className="text-xs text-muted">Password</label>
+      <div className="relative">
+        <input
+          type={showPassword ? "text" : "password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={8}
+          className="h-11 w-full rounded-xl border border-border bg-surface-2 px-3 pr-10 outline-none focus:border-primary"
+          required
+        />
+        <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted text-xs">
+          {showPassword ? "Hide" : "Show"}
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <div className={cardClass}>
       {!compact && (
@@ -458,7 +522,7 @@ export function LoginCard({
           </h1>
           {completingGoogle ? (
             <p className="mt-2 text-sm text-muted">
-              Google filled in your name and email. Add the rest of your details, set a password, and verify you are human.
+              Google filled in your name and email. Add the rest of your details, then verify the referrer code.
             </p>
           ) : null}
         </div>
@@ -479,54 +543,50 @@ export function LoginCard({
       ) : null}
 
       {completingGoogle ? (
-        <form onSubmit={finishGoogleSignup} className="mt-4 grid gap-2 pb-4">
-          <label className="text-xs text-muted">First Name</label>
-          <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">Surname</label>
-          <input value={surname} onChange={(e) => setSurname(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">Home Address</label>
-          <input value={homeAddress} onChange={(e) => setHomeAddress(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">City</label>
-          <input value={city} onChange={(e) => setCity(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">State/Province</label>
-          <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">Country</label>
-          {countrySelect}
-          <label className="text-xs text-muted">Phone country code</label>
-          <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">Phone number</label>
-          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
-          <label className="text-xs text-muted">Email</label>
-          <input type="email" value={email} readOnly className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none" />
-          <label className="text-xs text-muted">Referrer code (required)</label>
-          <ReferrerCodeInput value={referrerCode} onChange={setReferrerCode} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
-          {!onboarding?.hasPassword ? (
-            <>
-              <label className="text-xs text-muted">Set password</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  minLength={8}
-                  className="h-11 w-full rounded-xl border border-border bg-surface-2 px-3 pr-10 outline-none focus:border-primary"
-                  required
-                />
-                <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted text-xs">
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-            </>
-          ) : null}
-          <div ref={captchaRef} className="mt-2" />
-          {error && <p className="text-sm text-down">{error}</p>}
-          <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
-            {busy ? "Saving…" : "Save and send verification"}
-          </button>
-        </form>
+        step === 1 ? (
+          <form onSubmit={(event) => void continueAfterReferrer(event)} className="mt-4 grid gap-2 pb-4">
+            <label className="text-xs text-muted">First Name</label>
+            <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">Surname</label>
+            <input value={surname} onChange={(e) => setSurname(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">Home Address</label>
+            <input value={homeAddress} onChange={(e) => setHomeAddress(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">City</label>
+            <input value={city} onChange={(e) => setCity(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">State/Province</label>
+            <input value={state} onChange={(e) => setState(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">Country</label>
+            {countrySelect}
+            <label className="text-xs text-muted">Phone country code</label>
+            <input value={phoneCountryCode} onChange={(e) => setPhoneCountryCode(e.target.value.replace(/\D+/g, ""))} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">Phone number</label>
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+            <label className="text-xs text-muted">Email</label>
+            <input type="email" value={email} readOnly className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none" />
+            <label className="text-xs text-muted">Referrer code (required)</label>
+            <ReferrerCodeInput value={referrerCode} onChange={setReferrerCode} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
+            {referrerError && <p className="text-sm text-down">{referrerError}</p>}
+            {!onboarding?.hasPassword ? passwordField : null}
+            {error && <p className="text-sm text-down">{error}</p>}
+            <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
+              Continue
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={(event) => void finishGoogleAfterCaptcha(event)} className="mt-4 grid gap-2 pb-4">
+            <p className="text-sm text-muted">Confirm you are human, then we will email a verification link.</p>
+            <div ref={captchaRef} className="mt-2" />
+            {!SITE_KEY && <p className="text-sm text-muted">Human verification continues in this preview.</p>}
+            {error && <p className="text-sm text-down">{error}</p>}
+            <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
+              {busy ? "Sending…" : "Verify and send link"}
+            </button>
+            <button type="button" onClick={() => setStep(1)} className="text-sm text-muted">Back</button>
+          </form>
+        )
       ) : mode === "up" ? (
         step === 1 ? (
-          <form onSubmit={continueToPassword} className="mt-4 grid gap-2 pb-4">
+          <form onSubmit={(event) => void continueAfterReferrer(event)} className="mt-4 grid gap-2 pb-4">
             <label className="text-xs text-muted">First Name</label>
             <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Surname</label>
@@ -546,27 +606,25 @@ export function LoginCard({
             <label className="text-xs text-muted">Email</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
             <label className="text-xs text-muted">Referrer code (required)</label>
-            <ReferrerCodeInput value={referrerCode} onChange={setReferrerCode} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" placeholder="Enter referrer code" />
-            <div ref={captchaRef} className="mt-2" />
+            <ReferrerCodeInput
+              value={referrerCode}
+              onChange={(value) => {
+                setReferrerCode(value);
+                setReferrerError(null);
+              }}
+              className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+              placeholder="Enter referrer code"
+            />
+            {referrerError && <p className="text-sm text-down">{referrerError}</p>}
+            {passwordField}
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg">Continue</button>
           </form>
         ) : (
-          <form onSubmit={createAccount} className="mt-4 grid gap-2 pb-4">
-            <p className="text-sm text-muted">Create a password for {email}</p>
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                minLength={8}
-                className="h-11 w-full rounded-xl border border-border bg-surface-2 px-3 pr-10 outline-none focus:border-primary"
-                required
-              />
-              <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted text-xs">
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </div>
+          <form onSubmit={(event) => void createAccountAfterCaptcha(event)} className="mt-4 grid gap-2 pb-4">
+            <p className="text-sm text-muted">Confirm you are human to open the account for {email}.</p>
+            <div ref={captchaRef} className="mt-2" />
+            {!SITE_KEY && <p className="text-sm text-muted">Human verification continues in this preview.</p>}
             {error && <p className="text-sm text-down">{error}</p>}
             <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
               {busy ? "Opening…" : "Open an account"}
@@ -621,6 +679,7 @@ export function LoginCard({
           onClick={() => {
             setMode((current) => (current === "in" ? "up" : "in"));
             setError(null);
+            setReferrerError(null);
             setStep(1);
           }}
           className="mt-3 text-sm text-muted hover:text-fg"
