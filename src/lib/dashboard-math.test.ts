@@ -17,18 +17,19 @@ const positions = [
   { wallet: "real" as const, symbol: "AAPL", name: "Apple", shares: 1, avgPrice: 100 },
 ];
 
-test("total balance sums live demo and real cash", () => {
-  assert.equal(totalBalance(demo, real), 100_250);
+test("total balance counts only Real cash", () => {
+  assert.equal(totalBalance(demo, real), 250);
 });
 
-test("equity matches desk math: cash plus marked positions", () => {
+test("equity matches Real cash plus marked Real positions", () => {
   const quotes = { AAPL: { price: 110 } };
   assert.equal(walletEquity(demo, positions, quotes), 100_220);
-  assert.equal(totalEquity(demo, real, positions, quotes), 100_580);
+  assert.equal(walletEquity(real, positions, quotes), 360);
+  assert.equal(totalEquity(demo, real, positions, quotes), 360);
 });
 
-test("available funds sums free cash after reserved buys", () => {
-  assert.equal(availableFunds(demo, real), 99_250);
+test("available funds counts only Real free cash", () => {
+  assert.equal(availableFunds(demo, real), 250);
 });
 
 test("clients land on the dashboard and staff stay on the desk", () => {

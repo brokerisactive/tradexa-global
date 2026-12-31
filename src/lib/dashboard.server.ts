@@ -8,6 +8,14 @@ import type {
   DashboardPosition,
 } from "@/lib/dashboard.types";
 import { loadBook } from "@/lib/orders.server";
+import { listMt5Accounts, listWallet } from "@/lib/finance.server";
+import {
+  demoMt5Usd,
+  liveMt5Usd,
+  realAccountTotals,
+  realPaperEquity,
+  realWalletUsd,
+} from "@/lib/demo-isolation";
 import type { ClientStatus, Role, Side, Signal, Viewer, WalletKind } from "@/lib/orders.types";
 
 function num(value: unknown): number {
@@ -97,7 +105,7 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
   }>`
     select id, amount, created_at, kind, status, wallet
     from deposits
-    where client_id = ${viewer.clientId}
+    where client_id = ${viewer.clientId} and coalesce(wallet, 'real') <> 'demo'
     order by created_at desc
     limit 20
   `;
@@ -208,10 +216,44 @@ export async function loadCustomerDashboard(viewer: Viewer): Promise<CustomerDas
       country: user?.country ?? null,
       username: user?.username ?? null,
     },
-    demo: { kind: "demo", cash: demoBook.demoCash, freeCash: demoBook.freeCash },
-    real: { kind: "real", cash: realBook.realCash, freeCash: realBook.freeCash },
+    demo: await demoDashboardWallet(viewer.clientId, demoBook.demoCash, demoBook.freeCash),
+    real: await realDashboardWallet(
+      viewer.clientId,
+      realBook.realCash,
+      realBook.freeCash,
+      positions,
+    ),
     positions,
     movements,
     signals,
   };
+}
+
+async function demoDashboardWallet(clientId: string, paperCash: number, paperFree: number) {
+  const accounts = await listMt5Accounts(clientId).catch(() => []);
+  const demo = demoMt5Usd(accounts);
+  const cash = demo.balance || paperCash;
+  return { kind: "demo" as const, cash, freeCash: demo.balance || paperFree };
+}
+
+async function realDashboardWallet(
+  clientId: string,
+  paperCash: number,
+  paperFree: number,
+  positions: DashboardPosition[],
+) {
+  const wallet = await listWallet(clientId).catch(() => ({ localCurrency: "USD", balances: [] }));
+  const accounts = await listMt5Accounts(clientId).catch(() => []);
+  const realWallet = realWalletUsd(wallet.balances);
+  const live = liveMt5Usd(accounts);
+  const totals = realAccountTotals({
+    realWalletUsd: realWallet.total,
+    realWalletAvailableUsd: realWallet.available,
+    realMt5BalanceUsd: live.balance,
+    realMt5EquityUsd: live.equity,
+    paperRealCash: paperCash,
+    paperRealFreeCash: paperFree,
+    paperRealEquity: realPaperEquity({ kind: "real", cash: paperCash, freeCash: paperFree }, positions, {}),
+  });
+  return { kind: "real" as const, cash: totals.totalBalance, freeCash: totals.availableFunds };
 }

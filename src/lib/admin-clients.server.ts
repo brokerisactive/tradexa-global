@@ -1,8 +1,12 @@
 import { getSql, type Sql } from "@/lib/db";
 import { assertAdminAccount, assertDeskManager } from "@/lib/admin-access";
-import { applyWalletAction, type WalletAction } from "@/lib/admin-wallet";
+import { type WalletAction } from "@/lib/admin-wallet";
 import { asAccountStatus, asVerification, type AccountStatus, type VerificationStatus } from "@/lib/account-permissions";
 import type { ClientStatus, ReferrerCode, Role, Signal, Viewer, WalletKind } from "@/lib/orders.types";
+import { assertRealAdminWallet, demoMt5Usd, liveMt5Usd, realWalletUsd } from "@/lib/demo-isolation";
+import { localCurrencyFor } from "@/lib/currency";
+import { makeLedgerRef } from "@/lib/ledger-ref";
+import { assertAllowedRealCurrency, planRealWalletAction } from "@/lib/real-wallet";
 
 export { assertAdminAccount, assertDeskManager };
 
@@ -313,7 +317,39 @@ async function attachWalletBalances(rows: ClientJoinRow[]): Promise<ReferredClie
     list.push({ currency: row.currency, available: num(row.available), locked: num(row.locked) });
     byClient.set(row.client_id, list);
   }
-  return rows.map((row) => mapClient(row, byClient.get(row.id) ?? []));
+  const mt5Rows = await sql<{
+    client_id: string;
+    kind: string;
+    currency: string;
+    balance: number | string;
+    equity: number | string;
+  }>`
+    select client_id, kind, currency, balance, equity from mt5_accounts
+  `.catch(() => []);
+  const mt5ByClient = new Map<string, Array<{ kind: string; currency: string; balance: number; equity: number }>>();
+  for (const row of mt5Rows) {
+    const list = mt5ByClient.get(row.client_id) ?? [];
+    list.push({
+      kind: row.kind,
+      currency: row.currency,
+      balance: num(row.balance),
+      equity: num(row.equity),
+    });
+    mt5ByClient.set(row.client_id, list);
+  }
+  return rows.map((row) => {
+    const walletBalances = byClient.get(row.id) ?? [];
+    const accounts = mt5ByClient.get(row.id) ?? [];
+    const mapped = mapClient(row, walletBalances);
+    const wallet = realWalletUsd(walletBalances);
+    const live = liveMt5Usd(accounts);
+    const demo = demoMt5Usd(accounts);
+    return {
+      ...mapped,
+      realCash: wallet.total + live.balance + mapped.realCash,
+      demoCash: demo.balance || mapped.demoCash,
+    };
+  });
 }
 
 export async function listManagedClients(viewer: Viewer): Promise<ReferredClient[]> {
@@ -342,6 +378,8 @@ export async function getReferredClient(adminUserId: string, clientId: string): 
 
 export async function getManagedClient(viewer: Viewer, clientId: string): Promise<ReferredClient> {
   await assertCanManageClient(viewer, clientId);
+  const { ensureFinance } = await import("@/lib/finance.server");
+  await ensureFinance(clientId);
   if (viewer.role === "technician") {
     const sql = await getSql();
     await ensureWallets(sql, clientId);
@@ -352,6 +390,35 @@ export async function getManagedClient(viewer: Viewer, clientId: string): Promis
 
 export async function listClientLedger(clientId: string, limit = 30): Promise<WalletLedgerRow[]> {
   const sql = await getSql();
+  const ledgerRows = await sql<{
+    id: string;
+    client_id: string;
+    client_name: string;
+    amount: number | string;
+    note: string | null;
+    actor_name: string | null;
+    created_at: Date | string;
+    currency: string | null;
+    ref: string | null;
+  }>`
+    select e.id, e.client_id, c.name as client_name, e.amount, e.note, e.actor_name, e.created_at, e.currency, e.ref
+    from ledger_entries e
+    join clients c on c.id = e.client_id
+    where e.client_id = ${clientId}
+    order by e.created_at desc
+    limit ${limit}
+  `.catch(() => []);
+  if (ledgerRows.length > 0) {
+    return ledgerRows.map((row) => ({
+      id: row.id,
+      clientId: row.client_id,
+      clientName: row.client_name,
+      amount: num(row.amount),
+      note: [row.ref, row.currency, row.note].filter(Boolean).join(" · "),
+      actorName: row.actor_name,
+      createdAt: stamp(row.created_at),
+    }));
+  }
   const rows = await sql<{
     id: string;
     client_id: string;
@@ -586,59 +653,83 @@ export async function manageClientWallet(input: {
   action: WalletAction;
   amount: number;
   note: string | null;
+  currency?: string | null;
+  idempotencyKey?: string | null;
 }): Promise<{ client: ReferredClient; message: string; ledger: WalletLedgerRow[] }> {
   const { viewer, clientId, wallet, action, amount, note } = input;
+  assertRealAdminWallet(wallet);
   await assertCanManageClient(viewer, clientId);
 
   const sql = await getSql();
   const exists = await sql<{ id: string }>`select id from clients where id = ${clientId}`;
   if (!exists[0]) throw new Error("Unknown Customer.");
-  await ensureWallets(sql, clientId);
+  const { ensureFinance } = await import("@/lib/finance.server");
+  await ensureFinance(clientId);
 
-  const currentRows = await sql<{ cash: number | string }>`
-    select cash from wallets where client_id = ${clientId} and kind = ${wallet}
+  const profile = await sql<{ country: string | null; phone: string | null; phoneCountryCode: string | null }>`
+    select u.country, u.phone, u."phoneCountryCode"
+    from clients c
+    left join "user" u on u.id = c.user_id
+    where c.id = ${clientId}
   `;
-  const current = num(currentRows[0]?.cash);
-  const change = applyWalletAction(current, action, amount);
+  const local = localCurrencyFor(profile[0]?.country, profile[0]?.phoneCountryCode, profile[0]?.phone);
+  const currency = assertAllowedRealCurrency(input.currency || "USD", local);
+
+  if (input.idempotencyKey) {
+    const prior = await sql<{ ref: string }>`
+      select ref from ledger_entries where idempotency_key = ${input.idempotencyKey}
+    `;
+    if (prior[0]) {
+      const client = await getManagedClient(viewer, clientId);
+      return { client, message: "Balance unchanged.", ledger: await listClientLedger(clientId) };
+    }
+  }
+
+  const currentRows = await sql<{ available: number | string }>`
+    select available from wallet_balances where client_id = ${clientId} and currency = ${currency}
+  `;
+  const existing = currentRows[0] ? num(currentRows[0].available) : null;
+  const change = planRealWalletAction(existing, action, amount);
   if (change.delta === 0) {
     const client = await getManagedClient(viewer, clientId);
     return { client, message: "Balance unchanged.", ledger: await listClientLedger(clientId) };
   }
 
-  const updated = await sql.query<{ cash: number | string }>(
-    `
-    update wallets
-    set cash = $3
-    where client_id = $1 and kind = $2 and cash = $4
-    returning cash
-    `,
-    [clientId, wallet, change.next, current],
-  );
-  if (!updated[0]) throw new Error("The wallet changed while you were saving. Try again.");
-
   await sql.query(
     `
-    insert into deposits (id, client_id, amount, kind, status, wallet, note, actor_id, actor_name)
-    values ($1, $2, $3, $4, 'completed', $5, $6, $7, $8)
+    insert into wallet_balances (client_id, currency, available, locked)
+    values ($1, $2, $3, 0)
+    on conflict (client_id, currency) do update set available = $3
+    `,
+    [clientId, currency, change.next],
+  );
+
+  const ref = makeLedgerRef();
+  await sql.query(
+    `
+    insert into ledger_entries (
+      id, ref, client_id, category, currency, amount, status, note, actor_id, actor_name, idempotency_key
+    ) values ($1,$2,$3,$4,$5,$6,'completed',$7,$8,$9,$10)
     `,
     [
       crypto.randomUUID(),
+      ref,
       clientId,
+      "Adjustment",
+      currency,
       change.delta,
-      change.delta < 0 ? "withdrawal" : "deposit",
-      wallet,
       note,
       viewer.userId,
       viewer.name,
+      input.idempotencyKey ?? null,
     ],
   );
 
   const client = await getManagedClient(viewer, clientId);
-  const label = wallet === "real" ? "Real" : "Demo";
   const verb = action === "credit" ? "Credited" : action === "debit" ? "Debited" : "Set";
   return {
     client,
-    message: `${verb} ${label} wallet. New balance $${client[wallet === "real" ? "realCash" : "demoCash"].toFixed(2)}.`,
+    message: `${verb} Real ${currency} wallet. New balance ${change.next.toFixed(2)} ${currency}. Reference ${ref}.`,
     ledger: await listClientLedger(clientId),
   };
 }

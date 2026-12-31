@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { createTradingAccount, getWalletHome } from "@/lib/finance.functions";
+import { createTradingAccount, getWalletHome, resetCustomerDemoBalance } from "@/lib/finance.functions";
 import { WalletAmount } from "@/components/wallet-amount";
 import { walletBookKind } from "@/lib/wallet-amount";
 
 export function CustomerAccounts() {
   const [accounts, setAccounts] = useState<Awaited<ReturnType<typeof getWalletHome>>["accounts"]>([]);
+  const [currencies, setCurrencies] = useState<string[]>(["USD", "EUR", "GBP"]);
   const [kind, setKind] = useState("real");
   const [currency, setCurrency] = useState("USD");
   const [leverage, setLeverage] = useState("100");
@@ -14,6 +15,7 @@ export function CustomerAccounts() {
   async function reload() {
     const home = await getWalletHome();
     setAccounts(home.accounts);
+    setCurrencies(home.wallet.balances.map((row) => row.currency));
   }
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export function CustomerAccounts() {
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Trading Accounts</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">MT5 trading accounts</h1>
-        <p className="mt-2 text-sm text-white/60">Create Standard, Demo, or Real accounts, then fund them from My Wallet.</p>
+        <p className="mt-2 text-sm text-white/60">Real and Standard accounts fund from My Wallet. Demo accounts are system-funded with $100,000 virtual cash and stay separate from the Real wallet.</p>
       </section>
       <div className="grid gap-3 lg:grid-cols-2">
         {accounts.map((account) => (
@@ -48,7 +50,22 @@ export function CustomerAccounts() {
               Equity <WalletAmount amount={account.equity} kind={walletBookKind(account.kind)} currency={account.currency} /> · 1:{account.leverage}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link to="/dashboard/wallet" className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black">Fund from wallet</Link>
+              {account.kind === "demo" ? (
+                <button
+                  type="button"
+                  className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black"
+                  onClick={() => {
+                    void resetCustomerDemoBalance()
+                      .then(() => reload())
+                      .then(() => setNote("Demo balance restored to the system starting amount."))
+                      .catch((caught) => setNote(caught instanceof Error ? caught.message : "Could not reset Demo."));
+                  }}
+                >
+                  Reset demo balance
+                </button>
+              ) : (
+                <Link to="/dashboard/wallet" className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black">Fund from wallet</Link>
+              )}
               <Link to="/desk" search={{ wallet: account.kind === "demo" ? "demo" : "real" }} className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm">
                 Open Trading Desk
               </Link>
@@ -63,9 +80,7 @@ export function CustomerAccounts() {
           <option value="standard">Standard</option>
         </select>
         <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
-          <option>USD</option>
-          <option>EUR</option>
-          <option>GBP</option>
+          {currencies.map((item) => <option key={item}>{item}</option>)}
         </select>
         <select value={leverage} onChange={(e) => setLeverage(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
           <option>50</option>

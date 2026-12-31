@@ -830,6 +830,7 @@ export async function placeOrder(
 ): Promise<PlaceResult> {
   const sql = await getSql();
   const wallet = input.wallet;
+  // Demo fills update only the Demo book. They never write ledger_entries or wallet_balances.
   if (viewer.role === "client" && input.clientId !== viewer.clientId) {
     return failed("That account is not yours.", await readBook(sql, viewer.clientId, false, viewer, wallet));
   }
