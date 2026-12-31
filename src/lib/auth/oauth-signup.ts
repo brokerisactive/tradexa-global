@@ -6,6 +6,7 @@
  * and referrer code are collected on the completion form.
  */
 
+import { sanitizeDialCodeInput } from "../phone.ts";
 import { normalizeReferrerCode } from "../referrer-code.ts";
 
 export const OAUTH_SIGNUP_COOKIE = "tradexa.oauth_signup";
@@ -48,7 +49,7 @@ export function normalizeOauthSignupDraft(input: OauthSignupDraft | null | undef
   if (country) draft.country = country;
   const phone = clip(input?.phone, 32);
   if (phone) draft.phone = phone;
-  const phoneCountryCode = clip(input?.phoneCountryCode, 8)?.replace(/\D+/g, "");
+  const phoneCountryCode = sanitizeDialCodeInput(clip(input?.phoneCountryCode, 8));
   if (phoneCountryCode) draft.phoneCountryCode = phoneCountryCode;
   return draft;
 }
