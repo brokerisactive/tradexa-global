@@ -70,6 +70,8 @@ export function LoginCard({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forgot, setForgot] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<string | null>(() => {
     if (onboarding?.step === "verify_email") return onboarding.email;
     try {
@@ -301,6 +303,25 @@ export function LoginCard({
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not finish registration.");
       if (window.grecaptcha && widgetId.current != null) window.grecaptcha.reset(widgetId.current);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestReset(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const resolved = await resolveLoginEmail({ data: { identifier: identifier.trim() } });
+      const result = await authClient.requestPasswordReset({
+        email: resolved.email,
+        redirectTo: "/reset-password",
+      });
+      if (result.error) throw new Error(result.error.message || "Could not send the reset email.");
+      setResetSent(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not send the reset email.");
     } finally {
       setBusy(false);
     }
@@ -541,6 +562,20 @@ export function LoginCard({
             <button type="button" onClick={() => setStep(1)} className="text-sm text-muted">Back</button>
           </form>
         )
+      ) : forgot ? (
+        <form onSubmit={requestReset} className="mt-4 grid gap-2 pb-4">
+          <p className="text-sm text-muted">Enter your email, phone, or username and we will send a reset link.</p>
+          <label className="text-xs text-muted">Email, phone, or username</label>
+          <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} className="h-11 rounded-xl border border-border bg-surface-2 px-3 outline-none focus:border-primary" required />
+          {resetSent && <p className="text-sm text-up">If that account exists, a reset link is on its way.</p>}
+          {error && <p className="text-sm text-down">{error}</p>}
+          <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
+            {busy ? "Sending…" : "Send reset link"}
+          </button>
+          <button type="button" onClick={() => { setForgot(false); setResetSent(false); setError(null); }} className="text-sm text-muted">
+            Back to sign in
+          </button>
+        </form>
       ) : (
         <form onSubmit={login} className="mt-4 grid gap-2 pb-4">
           <label className="text-xs text-muted">Email, phone, or username</label>
@@ -561,6 +596,9 @@ export function LoginCard({
           {error && <p className="text-sm text-down">{error}</p>}
           <button type="submit" disabled={busy} className="mt-1 h-11 rounded-xl bg-primary font-medium text-primary-fg disabled:opacity-40">
             {busy ? "Signing in…" : "Sign in"}
+          </button>
+          <button type="button" onClick={() => { setForgot(true); setError(null); }} className="text-sm text-muted hover:text-fg">
+            Forgot password?
           </button>
         </form>
       )}

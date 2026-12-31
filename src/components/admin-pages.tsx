@@ -34,6 +34,7 @@ import {
 } from "@/lib/finance.functions";
 import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
+import { CustomerPasswordCard } from "@/components/customer-password-card";
 
 function messageOf(error: unknown) {
   return error instanceof Error && error.message ? error.message : "Something went wrong.";
@@ -399,6 +400,8 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
               </select>
             </label>
           </section>
+
+          {technician && <CustomerPasswordCard clientId={clientId} />}
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
             <h2 className="font-display text-xl">Multi-currency wallet</h2>

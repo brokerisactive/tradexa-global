@@ -14,6 +14,7 @@ import { Route as AdminRouteRouteImport } from './routes/admin/route'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DeskRouteImport } from './routes/desk'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminActivityRouteImport } from './routes/admin/activity'
 import { Route as AdminFinanceRouteImport } from './routes/admin/finance'
@@ -59,6 +60,11 @@ const DeskRoute = DeskRouteImport.update({
 const LoginRouteRoute = LoginRouteRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -173,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRouteRoute
   '/dashboard': typeof DashboardRouteWithChildren
   '/desk': typeof DeskRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/admin/activity': typeof AdminActivityRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -199,6 +206,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRouteRoute
   '/desk': typeof DeskRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/admin/activity': typeof AdminActivityRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -228,6 +236,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRouteRoute
   '/dashboard': typeof DashboardRouteWithChildren
   '/desk': typeof DeskRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/admin/activity': typeof AdminActivityRoute
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -258,6 +267,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/dashboard'
     | '/desk'
+    | '/reset-password'
     | '/admin/activity'
     | '/admin/finance'
     | '/admin/settings'
@@ -284,6 +294,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/desk'
+    | '/reset-password'
     | '/admin/activity'
     | '/admin/finance'
     | '/admin/settings'
@@ -312,6 +323,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/dashboard'
     | '/desk'
+    | '/reset-password'
     | '/admin/activity'
     | '/admin/finance'
     | '/admin/settings'
@@ -341,6 +353,7 @@ export interface RootRouteChildren {
   LoginRouteRoute: typeof LoginRouteRoute
   DashboardRoute: typeof DashboardRouteWithChildren
   DeskRoute: typeof DeskRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiPaymentsWebhookRoute: typeof ApiPaymentsWebhookRoute
 }
@@ -380,6 +393,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -596,6 +616,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRouteRoute: LoginRouteRoute,
   DashboardRoute: DashboardRouteWithChildren,
   DeskRoute: DeskRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiPaymentsWebhookRoute: ApiPaymentsWebhookRoute,
 }

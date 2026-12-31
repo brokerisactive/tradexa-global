@@ -64,6 +64,7 @@ export type Viewer = {
   email: string;
   role: Role;
   clientId: string | null;
+  mustChangePassword?: boolean;
 };
 
 export type ClientNote = {
