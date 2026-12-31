@@ -523,7 +523,8 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
           </section>
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
-            <h2 className="font-display text-xl">Wallet adjustment or refund</h2>
+            <h2 className="font-display text-xl">Real wallet adjustment or refund</h2>
+            <p className="mt-1 text-sm text-muted">Adjustments and refunds post to the Real multi-currency wallet only. Demo cannot be credited, debited, or set from finance tools.</p>
             <form
               className="mt-3 grid gap-2"
               onSubmit={(event) => {

@@ -29,6 +29,7 @@ import {
   replyTicket,
   requestDeposit,
   requestWithdrawal,
+  resetDemoBalance,
   savePaymentAccount,
   setAccountStatus,
   submitVerification,
@@ -106,6 +107,7 @@ export const moveFunds = createServerFn({ method: "POST" })
     fromAccountId?: string;
     toAccountId?: string;
     recipient?: string;
+    sourceAccountId?: string;
     idempotencyKey: string;
   }) => ({
     kind: data.kind,
@@ -115,6 +117,7 @@ export const moveFunds = createServerFn({ method: "POST" })
     fromAccountId: String(data.fromAccountId ?? ""),
     toAccountId: String(data.toAccountId ?? ""),
     recipient: String(data.recipient ?? ""),
+    sourceAccountId: String(data.sourceAccountId ?? ""),
     idempotencyKey: String(data.idempotencyKey ?? "").slice(0, 80),
   }))
   .handler(async ({ context, data }) => {
@@ -142,6 +145,7 @@ export const moveFunds = createServerFn({ method: "POST" })
       currency: data.currency,
       amount: data.amount,
       idempotencyKey: data.idempotencyKey,
+      sourceAccountId: data.sourceAccountId || null,
     });
   });
 
@@ -176,10 +180,11 @@ export const uploadDepositProof = createServerFn({ method: "POST" })
 
 export const startWithdrawal = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { currency: string; amount: number; destination: string }) => ({
+  .validator((data: { currency: string; amount: number; destination: string; source?: string | null }) => ({
     currency: String(data.currency ?? "USD").toUpperCase(),
     amount: amountOf(data.amount),
     destination: String(data.destination ?? "").trim(),
+    source: data.source ? String(data.source) : "real",
   }))
   .handler(async ({ context, data }) => {
     if (data.destination.length < 4) throw new Error("Enter payout destination details.");
@@ -370,12 +375,13 @@ export const updateClientAccountStatus = createServerFn({ method: "POST" })
 
 export const postWalletAdjustment = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { clientId: string; currency: string; amount: number; category: "Adjustment" | "Refund"; note: string }) => ({
+  .validator((data: { clientId: string; currency: string; amount: number; category: "Adjustment" | "Refund"; note: string; wallet?: string | null }) => ({
     clientId: String(data.clientId ?? ""),
     currency: String(data.currency ?? "USD").toUpperCase(),
     amount: Number(data.amount),
     category: data.category === "Refund" ? "Refund" as const : "Adjustment" as const,
     note: String(data.note ?? "").trim(),
+    wallet: data.wallet ? String(data.wallet) : "real",
   }))
   .handler(async ({ context, data }) => {
     if (!Number.isFinite(data.amount) || data.amount === 0) throw new Error("Enter a non-zero amount.");
@@ -416,6 +422,13 @@ export const getManagedCustomerFinance = createServerFn({ method: "GET" })
     const viewer = await resolveAccess(context.userId);
     if (!data.clientId) throw new Error("Unknown Customer.");
     return loadManagedCustomerFinance(viewer, data.clientId);
+  });
+
+export const resetCustomerDemoBalance = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    return resetDemoBalance(clientIdOf(viewer));
   });
 
 export const getDepositPaymentHint = createServerFn({ method: "POST" })

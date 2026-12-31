@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { getWalletHome, startDeposit, uploadDepositProof } from "@/lib/finance.functions";
 import { formatMoney } from "@/lib/currency";
+import { liveTradingAccounts } from "@/lib/demo-isolation";
 
 export function CustomerDeposit() {
   const [currency, setCurrency] = useState("USD");
@@ -13,7 +14,7 @@ export function CustomerDeposit() {
 
   useEffect(() => {
     void getWalletHome().then((home) => {
-      setAccounts(home.accounts);
+      setAccounts(liveTradingAccounts(home.accounts));
       setCurrencies(home.wallet.balances.map((row) => row.currency));
     });
   }, []);
@@ -46,7 +47,7 @@ export function CustomerDeposit() {
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Deposit Funds</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Deposit to your wallet</h1>
-        <p className="mt-2 text-sm text-white/60">Funds land in the internal wallet first. MT5 is credited only after you transfer or choose auto-transfer.</p>
+        <p className="mt-2 text-sm text-white/60">Deposits credit the Real wallet only. Demo cannot be funded from a deposit. Auto-transfer is available for Real and Standard MT5 accounts.</p>
       </section>
       <form onSubmit={(event) => void submit(event)} className="grid gap-2 rounded-2xl border border-white/10 bg-[#161616] p-4">
         <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">

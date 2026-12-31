@@ -150,7 +150,8 @@ export function AdminFinancePage() {
       </section>
 
       <section className="rounded-2xl border border-border bg-surface p-4">
-        <h2 className="font-display text-2xl">Wallet adjustment or refund</h2>
+        <h2 className="font-display text-2xl">Real wallet adjustment or refund</h2>
+        <p className="mt-1 text-sm text-muted">These tools change Real wallet balances only. Demo is system-funded and cannot be adjusted here.</p>
         <form
           className="mt-3 grid gap-2"
           onSubmit={(event) => {

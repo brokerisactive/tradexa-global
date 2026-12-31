@@ -9,6 +9,13 @@ import { localCurrencyFor, walletCurrencies } from "@/lib/currency";
 import { convertAmount, makeLedgerRef } from "@/lib/ledger-ref";
 import { getFxRate } from "@/lib/fx.server";
 import { getMt5Adapter } from "@/lib/mt5-adapter";
+import {
+  DEMO_STARTING_BALANCE,
+  assertDepositAutoTransferTarget,
+  assertLiveMt5Account,
+  assertRealAdminWallet,
+  assertWithdrawalSource,
+} from "@/lib/demo-isolation";
 import type { Viewer } from "@/lib/orders.types";
 
 export type WalletBalance = { currency: string; available: number; locked: number };
@@ -108,9 +115,8 @@ export async function ensureFinance(clientId: string) {
 
   const existing = await sql<{ n: number | string }>`select count(*) as n from mt5_accounts where client_id = ${clientId}`;
   if (num(existing[0]?.n) === 0) {
-    const demoCash = await sql<{ cash: number | string }>`select cash from wallets where client_id = ${clientId} and kind = 'demo'`;
     const realCash = await sql<{ cash: number | string }>`select cash from wallets where client_id = ${clientId} and kind = 'real'`;
-    const demoBal = num(demoCash[0]?.cash) || 100000;
+    const demoBal = DEMO_STARTING_BALANCE;
     const realBal = num(realCash[0]?.cash);
     await sql.query(
       `
@@ -205,7 +211,12 @@ export async function listLedger(clientId: string, category?: string | null) {
         created_at: Date | string;
       }>`
         select id, ref, category, currency, amount, status, counterparty, note, created_at
-        from ledger_entries where client_id = ${clientId} and category = ${category}
+        from ledger_entries
+        where client_id = ${clientId} and category = ${category}
+          and (
+            mt5_account_id is null
+            or mt5_account_id not in (select id from mt5_accounts where client_id = ${clientId} and kind = 'demo')
+          )
         order by created_at desc limit 80
       `
     : await sql<{
@@ -220,7 +231,12 @@ export async function listLedger(clientId: string, category?: string | null) {
         created_at: Date | string;
       }>`
         select id, ref, category, currency, amount, status, counterparty, note, created_at
-        from ledger_entries where client_id = ${clientId}
+        from ledger_entries
+        where client_id = ${clientId}
+          and (
+            mt5_account_id is null
+            or mt5_account_id not in (select id from mt5_accounts where client_id = ${clientId} and kind = 'demo')
+          )
         order by created_at desc limit 80
       `;
   return rows.map((row) => ({
@@ -276,7 +292,7 @@ export async function createMt5Account(clientId: string, input: { kind: string; 
   const sql = await getSql();
   const id = crypto.randomUUID();
   const login = `${kind === "demo" ? "D" : "R"}${Math.floor(100000 + Math.random() * 900000)}`;
-  const start = kind === "demo" ? 100000 : 0;
+  const start = kind === "demo" ? DEMO_STARTING_BALANCE : 0;
   await sql.query(
     `
     insert into mt5_accounts (id, client_id, login, kind, leverage, currency, balance, equity)
@@ -423,6 +439,7 @@ export async function transferWalletToMt5(input: {
   const adapter = getMt5Adapter();
   const account = await adapter.getAccount(input.accountId);
   if (!account || account.clientId !== input.clientId) throw new Error("Choose one of your MT5 accounts.");
+  assertLiveMt5Account(account, "Wallet to MT5");
   if (account.currency !== input.currency.toUpperCase()) throw new Error("Transfer currency must match the MT5 account.");
   await saveIntent(input.idempotencyKey, input.clientId, "wallet_to_mt5", "pending", input);
   await lockFunds(input.clientId, input.currency.toUpperCase(), input.amount);
@@ -461,6 +478,7 @@ export async function transferMt5ToWallet(input: {
   const adapter = getMt5Adapter();
   const account = await adapter.getAccount(input.accountId);
   if (!account || account.clientId !== input.clientId) throw new Error("Choose one of your MT5 accounts.");
+  assertLiveMt5Account(account, "MT5 to Wallet");
   await saveIntent(input.idempotencyKey, input.clientId, "mt5_to_wallet", "pending", input);
   await adapter.debit(input.accountId, input.amount);
   try {
@@ -501,6 +519,8 @@ export async function transferMt5ToMt5(input: {
   if (!from || !to || from.clientId !== input.clientId || to.clientId !== input.clientId) {
     throw new Error("Both MT5 accounts must belong to you.");
   }
+  assertLiveMt5Account(from, "MT5 to MT5 source");
+  assertLiveMt5Account(to, "MT5 to MT5 destination");
   if (from.currency !== to.currency) throw new Error("MT5 transfers need matching currencies.");
   await adapter.debit(from.id, input.amount);
   try {
@@ -543,6 +563,7 @@ export async function transferToCustomer(input: {
   currency: string;
   amount: number;
   idempotencyKey: string;
+  sourceAccountId?: string | null;
 }) {
   const existing = await readIntent(input.idempotencyKey);
   if (existing?.result) return JSON.parse(existing.result) as { ref: string; status: string };
@@ -551,6 +572,11 @@ export async function transferToCustomer(input: {
   const recipient = await findRecipient(input.recipient);
   if (!recipient) throw new Error("No customer matched that email or username.");
   if (recipient.client_id === input.clientId) throw new Error("Choose another customer's wallet.");
+  if (input.sourceAccountId) {
+    const source = await getMt5Adapter().getAccount(input.sourceAccountId);
+    if (!source || source.clientId !== input.clientId) throw new Error("Choose one of your MT5 accounts.");
+    assertLiveMt5Account(source, "customer-to-customer transfer");
+  }
   await ensureFinance(recipient.client_id);
   await lockFunds(input.clientId, input.currency.toUpperCase(), input.amount);
   try {
@@ -619,6 +645,10 @@ export async function requestDeposit(input: {
   const gate = await loadClientGate(input.clientId);
   assertFinancialAction("deposit", gate.verification, gate.account);
   await ensureFinance(input.clientId);
+  if (input.autoMt5Id) {
+    const account = await getMt5Adapter().getAccount(input.autoMt5Id);
+    assertDepositAutoTransferTarget(account, input.clientId);
+  }
   const sql = await getSql();
   const id = crypto.randomUUID();
   const ref = makeLedgerRef();
@@ -713,6 +743,8 @@ export async function confirmDeposit(input: {
     );
   }
   if (deposit.auto_mt5_id) {
+    const autoAccount = await getMt5Adapter().getAccount(deposit.auto_mt5_id);
+    assertDepositAutoTransferTarget(autoAccount, deposit.client_id);
     await transferWalletToMt5({
       clientId: deposit.client_id,
       accountId: deposit.auto_mt5_id,
@@ -743,7 +775,9 @@ export async function requestWithdrawal(input: {
   currency: string;
   amount: number;
   destination: string;
+  source?: string | null;
 }) {
+  assertWithdrawalSource(input.source);
   const gate = await loadClientGate(input.clientId);
   assertFinancialAction("withdraw", gate.verification, gate.account);
   await lockFunds(input.clientId, input.currency.toUpperCase(), input.amount);
@@ -868,7 +902,9 @@ export async function adjustWalletBalance(input: {
   amount: number;
   category: "Adjustment" | "Refund";
   note: string;
+  wallet?: string | null;
 }) {
+  assertRealAdminWallet(input.wallet);
   await assertStaffScope(input.actor, input.clientId);
   if (input.amount === 0) throw new Error("Enter a non-zero amount.");
   if (input.amount > 0) await creditAvailable(input.clientId, input.currency.toUpperCase(), input.amount);
@@ -1177,4 +1213,38 @@ export async function listTradingHistory(clientId: string) {
     wallet: row.wallet === "real" ? "real" : "demo",
     createdAt: stamp(row.created_at),
   }));
+}
+
+export async function resetDemoBalance(clientId: string) {
+  await ensureFinance(clientId);
+  const sql = await getSql();
+  await sql.query(
+    `
+    insert into wallets (client_id, kind, cash)
+    values ($1, 'demo', $2)
+    on conflict (client_id, kind) do update set cash = excluded.cash
+    `,
+    [clientId, DEMO_STARTING_BALANCE],
+  );
+  await sql.query(
+    `
+    update mt5_accounts
+    set balance = $2, equity = $2
+    where client_id = $1 and kind = 'demo'
+    `,
+    [clientId, DEMO_STARTING_BALANCE],
+  );
+  await sql.query(`delete from client_positions where client_id = $1 and wallet = 'demo'`, [clientId]);
+  await sql.query(
+    `
+    update orders
+    set status = 'cancelled', reason = 'Demo balance reset', updated_at = now()
+    where client_id = $1 and wallet = 'demo' and status = 'working'
+    `,
+    [clientId],
+  );
+  return {
+    demoBalance: DEMO_STARTING_BALANCE,
+    accounts: await listMt5Accounts(clientId),
+  };
 }

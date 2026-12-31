@@ -3,6 +3,7 @@ import { assertAdminAccount, assertDeskManager } from "@/lib/admin-access";
 import { applyWalletAction, type WalletAction } from "@/lib/admin-wallet";
 import { asAccountStatus, asVerification, type AccountStatus, type VerificationStatus } from "@/lib/account-permissions";
 import type { ClientStatus, ReferrerCode, Role, Signal, Viewer, WalletKind } from "@/lib/orders.types";
+import { assertRealAdminWallet, demoMt5Usd, liveMt5Usd, realWalletUsd } from "@/lib/demo-isolation";
 
 export { assertAdminAccount, assertDeskManager };
 
@@ -313,7 +314,39 @@ async function attachWalletBalances(rows: ClientJoinRow[]): Promise<ReferredClie
     list.push({ currency: row.currency, available: num(row.available), locked: num(row.locked) });
     byClient.set(row.client_id, list);
   }
-  return rows.map((row) => mapClient(row, byClient.get(row.id) ?? []));
+  const mt5Rows = await sql<{
+    client_id: string;
+    kind: string;
+    currency: string;
+    balance: number | string;
+    equity: number | string;
+  }>`
+    select client_id, kind, currency, balance, equity from mt5_accounts
+  `.catch(() => []);
+  const mt5ByClient = new Map<string, Array<{ kind: string; currency: string; balance: number; equity: number }>>();
+  for (const row of mt5Rows) {
+    const list = mt5ByClient.get(row.client_id) ?? [];
+    list.push({
+      kind: row.kind,
+      currency: row.currency,
+      balance: num(row.balance),
+      equity: num(row.equity),
+    });
+    mt5ByClient.set(row.client_id, list);
+  }
+  return rows.map((row) => {
+    const walletBalances = byClient.get(row.id) ?? [];
+    const accounts = mt5ByClient.get(row.id) ?? [];
+    const mapped = mapClient(row, walletBalances);
+    const wallet = realWalletUsd(walletBalances);
+    const live = liveMt5Usd(accounts);
+    const demo = demoMt5Usd(accounts);
+    return {
+      ...mapped,
+      realCash: wallet.total + live.balance + mapped.realCash,
+      demoCash: demo.balance || mapped.demoCash,
+    };
+  });
 }
 
 export async function listManagedClients(viewer: Viewer): Promise<ReferredClient[]> {
@@ -588,6 +621,7 @@ export async function manageClientWallet(input: {
   note: string | null;
 }): Promise<{ client: ReferredClient; message: string; ledger: WalletLedgerRow[] }> {
   const { viewer, clientId, wallet, action, amount, note } = input;
+  assertRealAdminWallet(wallet);
   await assertCanManageClient(viewer, clientId);
 
   const sql = await getSql();

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { confirmFx, getWalletHome, lookupRecipient, moveFunds, previewFx } from "@/lib/finance.functions";
 import { WalletAmount } from "@/components/wallet-amount";
+import { liveTradingAccounts } from "@/lib/demo-isolation";
 
 type Home = Awaited<ReturnType<typeof getWalletHome>>;
 
@@ -22,7 +23,8 @@ export function CustomerWallet() {
   async function reload() {
     const next = await getWalletHome();
     setHome(next);
-    if (!accountId && next.accounts[0]) setAccountId(next.accounts[0].id);
+    const live = liveTradingAccounts(next.accounts);
+    if (!accountId && live[0]) setAccountId(live[0].id);
   }
 
   useEffect(() => {
@@ -77,12 +79,14 @@ export function CustomerWallet() {
   if (error && !home) return <p className="text-sm text-down">{error}</p>;
   if (!home) return <p className="text-sm text-white/60">Loading wallet…</p>;
 
+  const liveAccounts = liveTradingAccounts(home.accounts);
+
   return (
     <div className="grid gap-5">
       <section className="rounded-[1.6rem] bg-[#1c1c1c] px-5 py-6">
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">My Wallet</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Multi-currency balances</h1>
-        <p className="mt-2 text-sm text-white/60">Local currency {home.wallet.localCurrency}. Pending funds stay locked until a request finishes.</p>
+        <p className="mt-2 text-sm text-white/60">Local currency {home.wallet.localCurrency}. Pending funds stay locked until a request finishes. Demo is system-funded and stays separate from this Real wallet.</p>
       </section>
 
       <section className="grid gap-3 sm:grid-cols-2">
@@ -131,6 +135,7 @@ export function CustomerWallet() {
 
       <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 sm:p-5">
         <h2 className="text-2xl font-semibold">Transfer</h2>
+        <p className="mt-2 text-sm text-white/60">Transfers use Real wallet balances and Real or Standard MT5 accounts. Demo accounts cannot send or receive wallet funds.</p>
         <form onSubmit={(event) => void onTransfer(event)} className="mt-4 grid gap-2">
           <select value={transferKind} onChange={(e) => setTransferKind(e.target.value as typeof transferKind)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
             <option value="wallet_mt5">Wallet → MT5 trading account</option>
@@ -140,7 +145,7 @@ export function CustomerWallet() {
           </select>
           {(transferKind === "wallet_mt5" || transferKind === "mt5_wallet" || transferKind === "mt5_mt5") && (
             <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
-              {home.accounts.map((account) => (
+              {liveAccounts.map((account) => (
                 <option key={account.id} value={account.id}>{account.login} · {account.kind} · {account.currency}</option>
               ))}
             </select>
@@ -148,7 +153,7 @@ export function CustomerWallet() {
           {transferKind === "mt5_mt5" && (
             <select value={toAccountId} onChange={(e) => setToAccountId(e.target.value)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
               <option value="">Destination MT5 account</option>
-              {home.accounts.map((account) => (
+              {liveAccounts.map((account) => (
                 <option key={account.id} value={account.id}>{account.login} · {account.kind}</option>
               ))}
             </select>

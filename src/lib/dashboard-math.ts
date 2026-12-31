@@ -33,21 +33,22 @@ export function walletOpenPnl(
     }, 0);
 }
 
-export function totalBalance(demo: DashboardWallet, real: DashboardWallet) {
-  return demo.cash + real.cash;
+/** Real totals exclude Demo. Demo stays on its own labeled card. */
+export function totalBalance(_demo: DashboardWallet, real: DashboardWallet) {
+  return real.cash;
 }
 
 export function totalEquity(
-  demo: DashboardWallet,
+  _demo: DashboardWallet,
   real: DashboardWallet,
   positions: DashboardPosition[],
   quotes: Record<string, { price: number } | undefined>,
 ) {
-  return walletEquity(demo, positions, quotes) + walletEquity(real, positions, quotes);
+  return walletEquity(real, positions, quotes);
 }
 
-export function availableFunds(demo: DashboardWallet, real: DashboardWallet) {
-  return demo.freeCash + real.freeCash;
+export function availableFunds(_demo: DashboardWallet, real: DashboardWallet) {
+  return real.freeCash;
 }
 
 /** Desk and technician signals are global. Admin signals follow the client's referrer. */

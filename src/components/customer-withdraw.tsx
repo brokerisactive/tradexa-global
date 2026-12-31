@@ -21,7 +21,7 @@ export function CustomerWithdraw() {
     event.preventDefault();
     setNote(null);
     try {
-      const result = await startWithdrawal({ data: { currency, amount: Number(amount), destination } });
+      const result = await startWithdrawal({ data: { currency, amount: Number(amount), destination, source: "real" } });
       setNote(`Withdrawal ${result.ref} is pending. Funds are locked until your Admin or TwinkleTechnician decides.`);
     } catch (caught) {
       setNote(caught instanceof Error ? caught.message : "Could not submit the withdrawal.");
@@ -36,7 +36,7 @@ export function CustomerWithdraw() {
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Withdraw Funds</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Withdraw from wallet</h1>
         <p className="mt-2 text-sm text-white/60">
-          Withdrawals unlock only when verification is Approved and the account is Active.
+          Withdrawals come from the Real wallet only. Demo balances cannot be withdrawn. Withdrawals unlock only when verification is Approved and the account is Active.
         </p>
       </section>
       {locked && (

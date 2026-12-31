@@ -89,10 +89,13 @@ export const manageReferredWallet = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
     assertDeskManager(viewer);
+    if (data.wallet === "demo") {
+      throw new Error("Admin finance tools act only on Real wallet balances, never on Demo.");
+    }
     return manageClientWallet({
       viewer,
       clientId: data.clientId,
-      wallet: data.wallet,
+      wallet: "real",
       action: data.action,
       amount: data.amount,
       note: data.note,

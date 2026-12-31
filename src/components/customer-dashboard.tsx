@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   availableFunds,
@@ -10,6 +10,7 @@ import {
 } from "@/lib/dashboard-math";
 import { money, signedMoney, tone, useCustomerDashboard, when } from "@/lib/use-customer-dashboard";
 import { WalletAmount } from "@/components/wallet-amount";
+import { resetCustomerDemoBalance } from "@/lib/finance.functions";
 
 function StatCard({
   label,
@@ -30,7 +31,8 @@ function StatCard({
 }
 
 export function CustomerDashboard() {
-  const { data, quotes, error, loading } = useCustomerDashboard();
+  const { data, quotes, error, loading, reload } = useCustomerDashboard();
+  const [resetNote, setResetNote] = useState<string | null>(null);
 
   if (loading && !data) {
     return <p className="text-sm text-white/60">Loading your account…</p>;
@@ -63,7 +65,7 @@ export function CustomerDashboard() {
           value={money(balance)}
           hint={
             <>
-              Real <WalletAmount amount={data.real.cash} kind="real" /> · Demo{" "}
+              Real wallet and Real accounts <WalletAmount amount={data.real.cash} kind="real" /> · Demo{" "}
               <WalletAmount amount={data.demo.cash} kind="demo" />
             </>
           }
@@ -71,12 +73,12 @@ export function CustomerDashboard() {
         <StatCard
           label="Total equity"
           value={money(equity)}
-          hint="Live balance plus unrealized P&L"
+          hint="Real wallet and Real trading accounts, plus unrealized P&L. Demo is excluded."
         />
         <StatCard
           label="Available trading funds"
           value={money(funds)}
-          hint="Free cash after working buy orders"
+          hint="Real wallet and Real trading funds after working buy orders. Demo is excluded."
         />
       </section>
 
@@ -96,7 +98,7 @@ export function CustomerDashboard() {
             return (
               <article key={wallet.kind} className="rounded-2xl border border-white/10 bg-black/40 p-4">
                 <p className="text-xs tracking-[0.16em] text-white/50 uppercase">
-                  {wallet.kind === "demo" ? "Demo account" : "Real account"}
+                  {wallet.kind === "demo" ? "Demo account" : "Real wallet and accounts"}
                 </p>
                 <p className="mt-2 font-display text-2xl tabular-nums">
                   <WalletAmount amount={wallet.cash} kind={wallet.kind} />
@@ -107,17 +109,34 @@ export function CustomerDashboard() {
                 <p className="mt-1 text-xs text-white/50">
                   Available <WalletAmount amount={wallet.freeCash} kind={wallet.kind} />
                 </p>
-                <Link
-                  to="/desk"
-                  search={{ wallet: wallet.kind }}
-                  className="mt-4 inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black"
-                >
-                  Trade {wallet.kind}
-                </Link>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link
+                    to="/desk"
+                    search={{ wallet: wallet.kind }}
+                    className="inline-flex h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-black"
+                  >
+                    Trade {wallet.kind}
+                  </Link>
+                  {wallet.kind === "demo" && (
+                    <button
+                      type="button"
+                      className="inline-flex h-11 items-center rounded-xl border border-white/15 px-4 text-sm"
+                      onClick={() => {
+                        void resetCustomerDemoBalance()
+                          .then(() => reload())
+                          .then(() => setResetNote("Demo balance restored to the system starting amount."))
+                          .catch((caught) => setResetNote(caught instanceof Error ? caught.message : "Could not reset Demo."));
+                      }}
+                    >
+                      Reset demo balance
+                    </button>
+                  )}
+                </div>
               </article>
             );
           })}
         </div>
+        {resetNote && <p className="mt-3 text-sm text-white/70">{resetNote}</p>}
       </section>
 
       <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 sm:p-5">
