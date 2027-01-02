@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { CustomerNavIcon } from "@/components/customer-nav-icon";
+import { CustomerSupportWidget } from "@/components/customer-support-widget";
 import { signOut } from "@/lib/auth/client";
 import { CUSTOMER_NAV, navItemActive } from "@/lib/customer-nav";
 
@@ -187,9 +188,10 @@ export function CustomerShell({
         </aside>
 
         <div className="min-w-0 flex-1">
-          <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-6 lg:max-w-7xl">{children}</div>
+          <div className="mx-auto w-full max-w-6xl px-4 py-5 pb-24 sm:px-6 sm:py-6 lg:max-w-7xl">{children}</div>
         </div>
       </div>
+      <CustomerSupportWidget hidden={mobileOpen} />
     </div>
   );
 }

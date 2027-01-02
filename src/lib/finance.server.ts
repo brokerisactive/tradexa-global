@@ -1063,68 +1063,37 @@ export async function loadManagedCustomerFinance(viewer: Viewer, clientId: strin
   };
 }
 
-export async function createTicket(clientId: string, viewer: Viewer, subject: string, body: string) {
-  const sql = await getSql();
-  const id = crypto.randomUUID();
-  await sql.query(`insert into support_tickets (id, client_id, subject) values ($1,$2,$3)`, [id, clientId, subject]);
-  await sql.query(
-    `insert into support_messages (id, ticket_id, author_id, author_name, body) values ($1,$2,$3,$4,$5)`,
-    [crypto.randomUUID(), id, viewer.userId, viewer.name, body],
-  );
-  return { id };
+export async function createTicket(
+  clientId: string,
+  viewer: Viewer,
+  subject: string,
+  body: string,
+  fileName?: string | null,
+  fileData?: string | null,
+) {
+  const { createSupportTicket } = await import("@/lib/support.server");
+  return createSupportTicket(clientId, viewer, subject, body, fileName, fileData);
 }
 
-export async function replyTicket(ticketId: string, viewer: Viewer, body: string) {
-  const sql = await getSql();
-  const ticket = await sql<{ client_id: string }>`select client_id from support_tickets where id = ${ticketId}`;
-  if (!ticket[0]) throw new Error("Unknown ticket.");
-  if (viewer.role === "client" && viewer.clientId !== ticket[0].client_id) throw new Error("That ticket is not yours.");
-  if (viewer.role !== "client") await assertStaffScope(viewer, ticket[0].client_id);
-  await sql.query(
-    `insert into support_messages (id, ticket_id, author_id, author_name, body) values ($1,$2,$3,$4,$5)`,
-    [crypto.randomUUID(), ticketId, viewer.userId, viewer.name, body],
-  );
-  return { ok: true };
+export async function replyTicket(
+  ticketId: string,
+  viewer: Viewer,
+  body: string,
+  fileName?: string | null,
+  fileData?: string | null,
+) {
+  const { replySupportTicket } = await import("@/lib/support.server");
+  return replySupportTicket(ticketId, viewer, body, fileName, fileData);
 }
 
 export async function listTickets(viewer: Viewer) {
-  const sql = await getSql();
-  if (viewer.role === "client" && viewer.clientId) {
-    return sql<{ id: string; subject: string; status: string; created_at: Date | string; client_id: string }>`
-      select id, subject, status, created_at, client_id from support_tickets
-      where client_id = ${viewer.clientId} order by created_at desc
-    `;
-  }
-  if (viewer.role === "technician") {
-    return sql<{ id: string; subject: string; status: string; created_at: Date | string; client_id: string }>`
-      select id, subject, status, created_at, client_id from support_tickets order by created_at desc
-    `;
-  }
-  if (viewer.role === "admin") {
-    return sql.query<{ id: string; subject: string; status: string; created_at: Date | string; client_id: string }>(
-      `
-      select t.id, t.subject, t.status, t.created_at, t.client_id
-      from support_tickets t
-      join clients c on c.id = t.client_id
-      left join referrer_codes rc on rc.id = c.referrer_code_id
-      where c.referred_by = $1 or rc.admin_user_id = $1
-      order by t.created_at desc
-      `,
-      [viewer.userId],
-    );
-  }
-  return [];
+  const { listSupportTickets } = await import("@/lib/support.server");
+  return listSupportTickets(viewer);
 }
 
 export async function listTicketMessages(ticketId: string, viewer: Viewer) {
-  const sql = await getSql();
-  const ticket = await sql<{ client_id: string }>`select client_id from support_tickets where id = ${ticketId}`;
-  if (!ticket[0]) throw new Error("Unknown ticket.");
-  if (viewer.role === "client" && viewer.clientId !== ticket[0].client_id) throw new Error("That ticket is not yours.");
-  if (viewer.role !== "client") await assertStaffScope(viewer, ticket[0].client_id);
-  return sql<{ id: string; author_name: string; body: string; created_at: Date | string }>`
-    select id, author_name, body, created_at from support_messages where ticket_id = ${ticketId} order by created_at
-  `;
+  const { listSupportTicketMessages } = await import("@/lib/support.server");
+  return listSupportTicketMessages(ticketId, viewer);
 }
 
 export async function listPendingDeposits(viewer: Viewer) {

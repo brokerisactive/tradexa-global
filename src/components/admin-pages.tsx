@@ -24,14 +24,13 @@ import { getAdminDirectory } from "@/lib/admin-clients.functions";
 import type { TechnicianDirectory } from "@/lib/admin-clients.server";
 import {
   getManagedCustomerFinance,
-  getSupportThread,
   postWalletAdjustment,
   reviewDeposit,
   reviewVerification,
   reviewWithdrawal,
-  sendSupportReply,
   updateClientAccountStatus,
 } from "@/lib/finance.functions";
+import { StaffSupportThread } from "@/components/staff-support";
 import { getViewer } from "@/lib/orders.functions";
 import type { Viewer } from "@/lib/orders.types";
 import { CustomerPasswordCard } from "@/components/customer-password-card";
@@ -402,8 +401,6 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
   const [adjustAmount, setAdjustAmount] = useState("0");
   const [adjustNote, setAdjustNote] = useState("");
   const [ticketId, setTicketId] = useState<string | null>(null);
-  const [reply, setReply] = useState("");
-  const [thread, setThread] = useState<Array<{ id: string; author_name: string; body: string }>>([]);
   const [refreshing, setRefreshing] = useState(false);
 
   async function load() {
@@ -693,36 +690,15 @@ export function AdminClientDetailPage({ clientId }: { clientId: string }) {
                   <button
                     type="button"
                     className="text-sm underline"
-                    onClick={() => {
-                      setTicketId(ticket.id);
-                      void getSupportThread({ data: { ticketId: ticket.id } }).then(setThread);
-                    }}
+                    onClick={() => setTicketId(ticket.id)}
                   >
                     {ticket.subject}
+                    {ticket.status === "closed" ? " · Closed" : ""}
                   </button>
                 </li>
               ))}
             </ul>
-            {ticketId && (
-              <div className="mt-3">
-                {thread.map((message) => (
-                  <p key={message.id} className="text-sm">{message.author_name}: {message.body}</p>
-                ))}
-                <form
-                  className="mt-2 flex gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void sendSupportReply({ data: { ticketId, body: reply } }).then(async () => {
-                      setReply("");
-                      setThread(await getSupportThread({ data: { ticketId } }));
-                    });
-                  }}
-                >
-                  <input value={reply} onChange={(e) => setReply(e.target.value)} className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3" />
-                  <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm text-primary-fg">Reply</button>
-                </form>
-              </div>
-            )}
+            {ticketId && <StaffSupportThread ticketId={ticketId} onChanged={() => void load()} />}
           </section>
 
           <section className="mt-4 rounded-2xl border border-border bg-surface p-4">
