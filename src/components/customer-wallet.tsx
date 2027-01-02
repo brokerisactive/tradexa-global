@@ -139,7 +139,7 @@ export function CustomerWallet() {
 
       <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 sm:p-5">
         <h2 className="text-2xl font-semibold">Transfer</h2>
-        <p className="mt-2 text-sm text-white/60">Transfers use Real wallet balances and Real or Standard MT5 accounts.</p>
+        <p className="mt-2 text-sm text-white/60">Transfers use Real wallet balances and Real MT5 accounts.</p>
         <form onSubmit={(event) => void onTransfer(event)} className="mt-4 grid gap-2">
           <select value={transferKind} onChange={(e) => setTransferKind(e.target.value as typeof transferKind)} className="h-11 rounded-xl border border-white/15 bg-black px-3">
             <option value="wallet_mt5">Wallet → MT5 trading account</option>

@@ -13,6 +13,7 @@ import {
 } from "@/lib/finance.server";
 import {
   assertReceiptUploadAllowed,
+  assertDepositCanBeConfirmed,
   assertStaffConfirmAllowed,
   creditDepositOnce,
   assertCanDeletePaymentDetails,
@@ -41,8 +42,22 @@ import {
   startWindowOnDetailsAttached,
   visibleHoursOrDefault,
   depositReceiptPath,
+  DEPOSIT_CREATE_IDEMPOTENCY_WINDOW_MS,
+  isDuplicateDepositCandidate,
+  canUploadOrReplaceDepositReceipt,
+  clientCanOpenDepositDetails,
+  clientDepositDetailsPath,
+  clientOwnsDeposit,
 } from "@/lib/deposit-flow";
-import { appOrigin, depositRequestEmailHtml, sendDepositEmail } from "@/lib/deposit-mail.server";
+import {
+  appOrigin,
+  clientDepositConfirmedEmailHtml,
+  clientDepositCreatedEmailHtml,
+  clientDepositReceiptEmailHtml,
+  clientDepositRejectedEmailHtml,
+  depositRequestEmailHtml,
+  sendDepositEmail,
+} from "@/lib/deposit-mail.server";
 
 function num(value: unknown) {
   const n = typeof value === "number" ? value : Number(value);
@@ -115,7 +130,19 @@ type DepositRow = {
   decision_note: string | null;
   created_at: Date | string;
   auto_mt5_id?: string | null;
+  idempotency_key?: string | null;
 };
+
+function isUniqueViolation(error: unknown) {
+  const code = typeof error === "object" && error && "code" in error ? String((error as { code?: unknown }).code ?? "") : "";
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return code === "23505" || /duplicate key|unique constraint/i.test(message);
+}
+
+function normalizeIdempotencyKey(value: string | null | undefined) {
+  const key = String(value ?? "").trim().slice(0, 80);
+  return key || null;
+}
 
 async function clientOwnership(clientId: string) {
   const sql = await getSql();
@@ -627,7 +654,7 @@ async function attachSavedDetailsToPendingDeposits(
       ],
     );
     if (!updated[0]) continue;
-    const link = `${appOrigin()}/dashboard/deposit?ref=${encodeURIComponent(row.ref)}`;
+    const link = `${appOrigin()}${clientDepositDetailsPath(row.ref)}`;
     const hours = window.hours;
     const updatedNotice = alreadyAttached || Boolean(row.payment_details);
     const message = updatedNotice ? paymentDetailsUpdatedMessage(currency) : paymentDetailsAvailableMessage(currency);
@@ -764,7 +791,7 @@ async function notifyClient(input: {
     kind: input.kind,
     title: input.title,
     body: input.body,
-    href: `/dashboard/deposit?ref=${encodeURIComponent(input.depositId)}`,
+    href: clientDepositDetailsPath(input.depositId),
     depositId: input.depositId,
   });
   if (owner.email) {
@@ -776,6 +803,72 @@ async function notifyClient(input: {
   }
 }
 
+async function findDepositByIdempotencyKey(clientId: string, key: string) {
+  const sql = await getSql();
+  const rows = await sql<DepositRow>`
+    select d.*, c.name as client_name
+    from deposit_requests d
+    join clients c on c.id = d.client_id
+    where d.client_id = ${clientId} and d.idempotency_key = ${key}
+    limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+async function findDuplicateClientDeposit(clientId: string, currency: string, amount: number, now: Date) {
+  await expireDueDeposits(clientId);
+  const sql = await getSql();
+  const since = new Date(now.getTime() - DEPOSIT_CREATE_IDEMPOTENCY_WINDOW_MS).toISOString();
+  const rows = await sql<DepositRow>`
+    select d.*, c.name as client_name
+    from deposit_requests d
+    join clients c on c.id = d.client_id
+    where d.client_id = ${clientId}
+      and d.currency = ${currency}
+      and d.amount = ${amount}
+      and (
+        d.created_at >= ${since}::timestamptz
+        or d.status in ('awaiting_payment_details', 'awaiting_payment', 'pending')
+      )
+    order by d.created_at desc
+    limit 5
+  `;
+  return (
+    rows.find((row) =>
+      isDuplicateDepositCandidate({
+        currency: row.currency,
+        amount: num(row.amount),
+        status: row.status,
+        createdAt: row.created_at,
+        requestCurrency: currency,
+        requestAmount: amount,
+        now,
+      }),
+    ) ?? null
+  );
+}
+
+async function notifyClientOfDepositCreated(view: DepositView) {
+  const owner = await clientOwnership(view.clientId);
+  if (!owner.email) return;
+  const link = `${appOrigin()}${clientDepositDetailsPath(view.ref)}`;
+  await sendDepositEmail({
+    to: owner.email,
+    subject: `Deposit request ${view.ref} created`,
+    html: clientDepositCreatedEmailHtml({
+      ref: view.ref,
+      currency: view.currency,
+      amount: view.amount,
+      method: view.paymentMethodName ?? "Payment",
+      status: view.statusLabel,
+      link,
+      paymentLabel: view.paymentLabel,
+      paymentDetails: view.paymentDetails,
+      paymentWindowHours: view.paymentWindowHours,
+    }),
+  }).catch((error) => console.error("[tradexa] deposit client created mail failed", error));
+}
+
 export async function createClientDeposit(input: {
   clientId: string;
   currency: string;
@@ -783,6 +876,7 @@ export async function createClientDeposit(input: {
   paymentMethodId: string;
   autoMt5Id?: string | null;
   wallet?: string | null;
+  idempotencyKey?: string | null;
 }) {
   assertDepositWallet(input.wallet);
   const gate = await loadClientGate(input.clientId);
@@ -802,8 +896,16 @@ export async function createClientDeposit(input: {
     assertDepositAutoTransferTarget(account, input.clientId);
   }
 
-  const payment = await resolveClientPaymentDetails(input.clientId, currency);
   const now = nowDate();
+  const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
+  if (idempotencyKey) {
+    const existingKey = await findDepositByIdempotencyKey(input.clientId, idempotencyKey);
+    if (existingKey) return toView(existingKey, now);
+  }
+  const duplicate = await findDuplicateClientDeposit(input.clientId, currency, input.amount, now);
+  if (duplicate) return toView(duplicate, now);
+
+  const payment = await resolveClientPaymentDetails(input.clientId, currency);
   const window = planDepositWindow({
     hasPaymentDetails: Boolean(payment),
     now,
@@ -812,35 +914,48 @@ export async function createClientDeposit(input: {
   const sql = await getSql();
   const id = crypto.randomUUID();
   const ref = makeLedgerRef();
-  await sql.query(
-    `
-    insert into deposit_requests (
-      id, ref, client_id, currency, amount, status, auto_mt5_id,
-      payment_method_id, payment_method_name, payment_label, payment_details,
-      payment_window_started_at, expires_at, payment_window_hours,
-      payment_details_set_by_role, payment_details_set_by_user_id, payment_details_set_by_name
-    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-    `,
-    [
-      id,
-      ref,
-      input.clientId,
-      currency,
-      input.amount,
-      window.status,
-      input.autoMt5Id ?? null,
-      method.id,
-      method.name,
-      payment?.label ?? null,
-      payment?.details ?? null,
-      window.paymentWindowStartedAt?.toISOString() ?? null,
-      window.expiresAt?.toISOString() ?? null,
-      window.hours,
-      payment?.setByRole ?? null,
-      payment?.setByUserId ?? null,
-      payment?.setByName ?? null,
-    ],
-  );
+  try {
+    await sql.query(
+      `
+      insert into deposit_requests (
+        id, ref, client_id, currency, amount, status, auto_mt5_id,
+        payment_method_id, payment_method_name, payment_label, payment_details,
+        payment_window_started_at, expires_at, payment_window_hours,
+        payment_details_set_by_role, payment_details_set_by_user_id, payment_details_set_by_name,
+        idempotency_key
+      ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+      `,
+      [
+        id,
+        ref,
+        input.clientId,
+        currency,
+        input.amount,
+        window.status,
+        input.autoMt5Id ?? null,
+        method.id,
+        method.name,
+        payment?.label ?? null,
+        payment?.details ?? null,
+        window.paymentWindowStartedAt?.toISOString() ?? null,
+        window.expiresAt?.toISOString() ?? null,
+        window.hours,
+        payment?.setByRole ?? null,
+        payment?.setByUserId ?? null,
+        payment?.setByName ?? null,
+        idempotencyKey,
+      ],
+    );
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    if (idempotencyKey) {
+      const existingKey = await findDepositByIdempotencyKey(input.clientId, idempotencyKey);
+      if (existingKey) return toView(existingKey, nowDate());
+    }
+    const raced = await findDuplicateClientDeposit(input.clientId, currency, input.amount, nowDate());
+    if (raced) return toView(raced, nowDate());
+    throw error;
+  }
 
   await notifyStaffOfDeposit({
     clientId: input.clientId,
@@ -855,7 +970,9 @@ export async function createClientDeposit(input: {
   });
 
   const row = await loadDeposit(id);
-  return toView(row!, now);
+  const view = toView(row!, now);
+  await notifyClientOfDepositCreated(view);
+  return view;
 }
 
 export async function listClientDeposits(clientId: string) {
@@ -924,8 +1041,10 @@ export async function loadAuthorizedDepositReceipt(viewer: Viewer, depositId: st
 export async function getClientDeposit(clientId: string, depositId: string) {
   await expireDueDeposits(clientId);
   const row = await loadDeposit(depositId);
-  if (!row || row.client_id !== clientId) throw new Error("Unknown deposit request.");
-  return toView(row, nowDate());
+  if (!row || !clientOwnsDeposit(clientId, row.client_id)) throw new Error("Unknown deposit request.");
+  const view = toView(row, nowDate(), "client");
+  if (!clientCanOpenDepositDetails(view.status)) throw new Error("Unknown deposit request.");
+  return view;
 }
 
 export async function attachDepositReceipt(clientId: string, depositId: string, fileName: string, fileData: string) {
@@ -936,33 +1055,57 @@ export async function attachDepositReceipt(clientId: string, depositId: string, 
   if (!looksPdf && !looksImage) throw new Error("Upload an image or PDF receipt.");
   await expireDueDeposits(clientId);
   const row = await loadDeposit(depositId);
-  if (!row || row.client_id !== clientId) throw new Error("Unknown deposit request.");
+  if (!row || !clientOwnsDeposit(clientId, row.client_id)) throw new Error("Unknown deposit request.");
   const now = nowDate();
+  const current = toView(row, now, "client");
+  if (!clientCanOpenDepositDetails(current.status)) throw new Error("Unknown deposit request.");
   assertReceiptUploadAllowed({ status: row.status, expiresAt: row.expires_at, now });
+  if (!canUploadOrReplaceDepositReceipt({ status: row.status, expiresAt: row.expires_at, now })) {
+    throw new Error("That deposit request is not open for a receipt.");
+  }
+  const replacing = normalizeDepositStatus(row.status) === "receipt_uploaded";
   const sql = await getSql();
   const updated = await sql.query<{ id: string }>(
     `
     update deposit_requests
     set proof_name = $3, proof_data = $4, receipt_uploaded_at = $5::timestamptz, status = 'receipt_uploaded'
-    where id = $1 and client_id = $2 and status in ('awaiting_payment', 'pending')
+    where id = $1 and client_id = $2 and status in ('awaiting_payment', 'pending', 'receipt_uploaded')
       and (expires_at is null or expires_at > $5::timestamptz)
     returning id
     `,
     [depositId, clientId, fileName.slice(0, 120), fileData, now.toISOString()],
   );
   if (!updated[0]) throw new Error("That deposit request is not open.");
-  await notifyStaffOfDeposit({
-    clientId,
-    depositId,
-    ref: row.ref,
-    currency: row.currency,
-    amount: num(row.amount),
-    method: row.payment_method_name ?? "Payment",
-    title: "Deposit receipt uploaded",
-    kind: "deposit_receipt",
-    setByRole: row.payment_details_set_by_role,
-  });
-  return getClientDeposit(clientId, depositId);
+  if (!replacing) {
+    await notifyStaffOfDeposit({
+      clientId,
+      depositId,
+      ref: row.ref,
+      currency: row.currency,
+      amount: num(row.amount),
+      method: row.payment_method_name ?? "Payment",
+      title: "Deposit receipt uploaded",
+      kind: "deposit_receipt",
+      setByRole: row.payment_details_set_by_role,
+    });
+  }
+  const uploaded = await getClientDeposit(clientId, depositId);
+  const owner = await clientOwnership(clientId);
+  if (owner.email) {
+    const uploadedAt = uploaded.receiptUploadedAt ?? now.toISOString();
+    await sendDepositEmail({
+      to: owner.email,
+      subject: "Payment receipt received – pending verification and confirmation",
+      html: clientDepositReceiptEmailHtml({
+        ref: uploaded.ref,
+        currency: uploaded.currency,
+        amount: uploaded.amount,
+        uploadedAt,
+        link: `${appOrigin()}${clientDepositDetailsPath(uploaded.ref)}`,
+      }),
+    }).catch((error) => console.error("[tradexa] deposit receipt client mail failed", error));
+  }
+  return uploaded;
 }
 
 export async function attachDepositPaymentDetails(
@@ -1023,7 +1166,7 @@ export async function attachDepositPaymentDetails(
     ],
   );
   if (!updated[0]) throw new Error("That request is not awaiting payment details.");
-  const link = `${appOrigin()}/dashboard/deposit?ref=${encodeURIComponent(fresh.ref)}`;
+  const link = `${appOrigin()}${clientDepositDetailsPath(fresh.ref)}`;
   await notifyClient({
     clientId: fresh.client_id,
     depositId: fresh.id,
@@ -1070,17 +1213,10 @@ export async function confirmClientDeposit(input: {
     throw new Error("Confirmed amount does not match the deposit request.");
   }
 
+  assertDepositCanBeConfirmed(deposit.status);
   const credited = await alreadyCredited(deposit.ref);
   const plan = creditDepositOnce({ status: deposit.status, alreadyCredited: credited });
-  if (plan.duplicate) {
-    if (normalizeDepositStatus(deposit.status) !== "confirmed") {
-      await sql.query(
-        `update deposit_requests set status = 'confirmed', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1`,
-        [deposit.id, input.actor.userId, input.note ?? null],
-      );
-    }
-    return { ok: true, duplicate: true };
-  }
+  if (!plan.credit) throw new Error("This deposit is already confirmed.");
   if (input.requireReceipt !== false) assertStaffConfirmAllowed(deposit.status);
 
   const key = `deposit-credit-${deposit.ref}`;
@@ -1093,8 +1229,8 @@ export async function confirmClientDeposit(input: {
     `,
     [crypto.randomUUID(), key, deposit.client_id, JSON.stringify({ ref: deposit.ref })],
   );
-  if (!claimed[0] && (await alreadyCredited(deposit.ref))) {
-    return { ok: true, duplicate: true };
+  if (!claimed[0]) {
+    throw new Error("This deposit is already confirmed.");
   }
 
   const updated = await sql.query<{ id: string }>(
@@ -1106,8 +1242,8 @@ export async function confirmClientDeposit(input: {
     `,
     [deposit.id, input.actor.userId, input.note ?? null],
   );
-  if (!updated[0] && normalizeDepositStatus((await loadDeposit(deposit.id))?.status ?? "") !== "confirmed") {
-    throw new Error("That deposit is not pending.");
+  if (!updated[0]) {
+    throw new Error("That deposit cannot be confirmed.");
   }
 
   if (!(await alreadyCredited(deposit.ref))) {
@@ -1148,15 +1284,22 @@ export async function confirmClientDeposit(input: {
       idempotencyKey: `auto-${deposit.ref}`,
     });
   }
-  const link = `${appOrigin()}/dashboard/deposit?ref=${encodeURIComponent(deposit.ref)}`;
+  const wallet = await listWallet(deposit.client_id);
+  const availableBalance = wallet.balances.find((row) => row.currency === deposit.currency)?.available ?? 0;
   await notifyClient({
     clientId: deposit.client_id,
     depositId: deposit.id,
     kind: "deposit_confirmed",
-    title: "Deposit confirmed",
-    body: `Deposit ${deposit.ref} was confirmed and credited to your Real wallet.`,
-    subject: `Deposit ${deposit.ref} confirmed`,
-    emailHtml: `<p>Your deposit ${deposit.ref} was confirmed.</p><p>${deposit.currency} ${num(deposit.amount)} was credited to your Real wallet.</p><p><a href="${link}">View the request</a></p>`,
+    title: "Payment confirmed",
+    body: `Deposit ${deposit.ref} was confirmed. ${deposit.currency} ${num(deposit.amount)} was credited to your Real wallet.`,
+    subject: "Payment confirmed",
+    emailHtml: clientDepositConfirmedEmailHtml({
+      ref: deposit.ref,
+      currency: deposit.currency,
+      amount: num(deposit.amount),
+      availableBalance,
+      walletLink: `${appOrigin()}/dashboard/wallet`,
+    }),
   });
   return { ok: true, duplicate: false };
 }
@@ -1173,11 +1316,17 @@ export async function rejectClientDeposit(depositRef: string, actor: Viewer, not
   }
   if (!isOpenDepositStatus(deposit.status)) throw new Error("That deposit is not pending.");
   const sql = await getSql();
-  await sql.query(
-    `update deposit_requests set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3 where id = $1`,
+  const rejected = await sql.query<{ id: string }>(
+    `
+    update deposit_requests
+    set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = $3
+    where id = $1 and status in ('awaiting_payment_details', 'awaiting_payment', 'receipt_uploaded', 'pending')
+    returning id
+    `,
     [deposit.id, actor.userId, reason],
   );
-  const link = `${appOrigin()}/dashboard/deposit?ref=${encodeURIComponent(deposit.ref)}`;
+  if (!rejected[0]) throw new Error("That deposit is not pending.");
+  const link = `${appOrigin()}${clientDepositDetailsPath(deposit.ref)}`;
   await notifyClient({
     clientId: deposit.client_id,
     depositId: deposit.id,
@@ -1185,7 +1334,13 @@ export async function rejectClientDeposit(depositRef: string, actor: Viewer, not
     title: "Deposit rejected",
     body: `Deposit ${deposit.ref} was rejected: ${reason}`,
     subject: `Deposit ${deposit.ref} rejected`,
-    emailHtml: `<p>Your deposit ${deposit.ref} was rejected.</p><p>Reason: ${reason}</p><p><a href="${link}">View the request</a></p>`,
+    emailHtml: clientDepositRejectedEmailHtml({
+      ref: deposit.ref,
+      currency: deposit.currency,
+      amount: num(deposit.amount),
+      reason,
+      link,
+    }),
   });
   return { ok: true };
 }

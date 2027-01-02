@@ -6,6 +6,7 @@ import {
   assertCanSavePaymentDetails,
   assertReceiptUploadAllowed,
   assertStaffConfirmAllowed,
+  assertDepositCanBeConfirmed,
   creditDepositOnce,
   depositReadyMessage,
   formatCountdown,
@@ -31,6 +32,14 @@ import {
   staffShouldReceiveDepositNotice,
   staffVisiblePaymentRecord,
   startWindowOnDetailsAttached,
+  depositCreateButtonPhase,
+  isDuplicateDepositCandidate,
+  pickDuplicateDeposit,
+  canUploadOrReplaceDepositReceipt,
+  clientCanOpenDepositDetails,
+  clientDepositRowInteractive,
+  clientDepositStatusLabel,
+  clientOwnsDeposit,
 } from "./deposit-flow.ts";
 
 describe("timer start logic", () => {
@@ -185,15 +194,17 @@ describe("idempotent crediting", () => {
     const first = creditDepositOnce({ status: "receipt_uploaded", alreadyCredited: false });
     assert.equal(first.credit, true);
     assert.equal(first.nextStatus, "confirmed");
-    const second = creditDepositOnce({ status: "confirmed", alreadyCredited: true });
-    assert.equal(second.credit, false);
-    assert.equal(second.duplicate, true);
+    assert.throws(() => creditDepositOnce({ status: "confirmed", alreadyCredited: true }), /already confirmed/);
   });
 
-  it("never credits an unconfirmed deposit", () => {
+  it("never credits a rejected, expired, or already confirmed deposit", () => {
     assert.throws(() => creditDepositOnce({ status: "awaiting_payment_details", alreadyCredited: false }));
-    assert.throws(() => creditDepositOnce({ status: "expired", alreadyCredited: false }));
-    assert.throws(() => creditDepositOnce({ status: "rejected", alreadyCredited: false }));
+    assert.throws(() => creditDepositOnce({ status: "expired", alreadyCredited: false }), /expired/);
+    assert.throws(() => creditDepositOnce({ status: "rejected", alreadyCredited: false }), /rejected/);
+    assert.throws(() => assertDepositCanBeConfirmed("rejected"), /rejected/);
+    assert.throws(() => assertDepositCanBeConfirmed("expired"), /expired/);
+    assert.throws(() => assertDepositCanBeConfirmed("confirmed"), /already confirmed/);
+    assert.doesNotThrow(() => assertDepositCanBeConfirmed("receipt_uploaded"));
   });
 
   it("requires a receipt before staff confirmation", () => {
@@ -343,5 +354,190 @@ describe("receipt visibility and confirm permission", () => {
     assert.equal(staffCanSeeDepositInQueue("admin", "technician", "awaiting_payment"), false);
     assert.equal(staffCanSeeDepositInQueue("admin", "technician", "confirmed"), true);
     assert.equal(staffCanSeeDepositInQueue("technician", "technician", "receipt_uploaded"), true);
+  });
+});
+
+describe("deposit create duplicate guard", () => {
+  const now = new Date("2026-12-31T12:02:00.000Z");
+
+  it("treats the same Client currency and amount as a duplicate while the request is still awaiting payment", () => {
+    assert.equal(
+      isDuplicateDepositCandidate({
+        currency: "USD",
+        amount: 100,
+        status: "awaiting_payment",
+        createdAt: "2026-12-31T11:00:00.000Z",
+        requestCurrency: "usd",
+        requestAmount: 100,
+        now,
+      }),
+      true,
+    );
+    assert.equal(
+      isDuplicateDepositCandidate({
+        currency: "EUR",
+        amount: 100,
+        status: "awaiting_payment_details",
+        createdAt: "2026-12-31T10:00:00.000Z",
+        requestCurrency: "EUR",
+        requestAmount: 100.0,
+        now,
+      }),
+      true,
+    );
+  });
+
+  it("treats an identical request created within two minutes as a duplicate", () => {
+    assert.equal(
+      isDuplicateDepositCandidate({
+        currency: "USD",
+        amount: 50,
+        status: "receipt_uploaded",
+        createdAt: "2026-12-31T12:00:30.000Z",
+        requestCurrency: "USD",
+        requestAmount: 50,
+        now,
+      }),
+      true,
+    );
+  });
+
+  it("allows a new request when the currency or amount changes, or the earlier request is no longer open", () => {
+    assert.equal(
+      isDuplicateDepositCandidate({
+        currency: "USD",
+        amount: 100,
+        status: "awaiting_payment",
+        createdAt: "2026-12-31T11:00:00.000Z",
+        requestCurrency: "EUR",
+        requestAmount: 100,
+        now,
+      }),
+      false,
+    );
+    assert.equal(
+      isDuplicateDepositCandidate({
+        currency: "USD",
+        amount: 100,
+        status: "awaiting_payment",
+        createdAt: "2026-12-31T11:00:00.000Z",
+        requestCurrency: "USD",
+        requestAmount: 150,
+        now,
+      }),
+      false,
+    );
+    assert.equal(
+      isDuplicateDepositCandidate({
+        currency: "USD",
+        amount: 100,
+        status: "confirmed",
+        createdAt: "2026-12-31T11:00:00.000Z",
+        requestCurrency: "USD",
+        requestAmount: 100,
+        now,
+      }),
+      false,
+    );
+    assert.equal(
+      pickDuplicateDeposit(
+        [
+          {
+            currency: "USD",
+            amount: 100,
+            status: "expired",
+            createdAt: "2026-12-31T11:00:00.000Z",
+            ref: "TX-OLD",
+          },
+        ],
+        { currency: "USD", amount: 100, now },
+      ),
+      null,
+    );
+  });
+
+  it("resets the create button after the Client changes currency or amount", () => {
+    const created = {
+      processing: false,
+      succeeded: true,
+      createdCurrency: "USD",
+      createdAmount: 100,
+    };
+    assert.equal(depositCreateButtonPhase({ ...created, currency: "USD", amount: "100" }), "success");
+    assert.equal(depositCreateButtonPhase({ ...created, currency: "EUR", amount: "100" }), "idle");
+    assert.equal(depositCreateButtonPhase({ ...created, currency: "USD", amount: "150" }), "idle");
+    assert.equal(depositCreateButtonPhase({ ...created, currency: "EUR", amount: "80" }), "idle");
+    assert.equal(
+      depositCreateButtonPhase({
+        processing: true,
+        succeeded: false,
+        createdCurrency: null,
+        createdAmount: null,
+        currency: "USD",
+        amount: "100",
+      }),
+      "processing",
+    );
+  });
+});
+
+describe("client deposit details access and receipt upload", () => {
+  it("uses Client-facing status labels and hides another Client's request", () => {
+    assert.equal(clientDepositStatusLabel("awaiting_payment_details"), "Awaiting payment details");
+    assert.equal(clientDepositStatusLabel("awaiting_payment"), "Payment details available");
+    assert.equal(clientDepositStatusLabel("receipt_uploaded"), "Pending verification and confirmation");
+    assert.equal(clientCanOpenDepositDetails("expired"), false);
+    assert.equal(clientDepositRowInteractive("expired"), false);
+    assert.equal(clientCanOpenDepositDetails("rejected"), true);
+    assert.equal(clientDepositRowInteractive("receipt_uploaded"), true);
+    assert.equal(clientDepositStatusLabel("confirmed"), "Confirmed");
+    assert.equal(clientDepositStatusLabel("rejected"), "Rejected");
+    assert.equal(clientDepositStatusLabel("expired"), "Expired");
+    assert.equal(clientOwnsDeposit("c1", "c1"), true);
+    assert.equal(clientOwnsDeposit("c1", "c2"), false);
+    assert.equal(clientOwnsDeposit("c1", null), false);
+  });
+
+  it("allows a details-view receipt upload, and a replace before the deadline", () => {
+    const now = new Date("2026-12-31T13:00:00.000Z");
+    assert.equal(
+      canUploadOrReplaceDepositReceipt({
+        status: "awaiting_payment",
+        expiresAt: "2026-12-31T14:00:00.000Z",
+        now,
+      }),
+      true,
+    );
+    assert.equal(
+      canUploadOrReplaceDepositReceipt({
+        status: "receipt_uploaded",
+        expiresAt: "2026-12-31T14:00:00.000Z",
+        now,
+      }),
+      true,
+    );
+    assert.equal(
+      canUploadOrReplaceDepositReceipt({
+        status: "receipt_uploaded",
+        expiresAt: "2026-12-31T12:59:00.000Z",
+        now,
+      }),
+      false,
+    );
+    assert.equal(
+      canUploadOrReplaceDepositReceipt({
+        status: "awaiting_payment_details",
+        expiresAt: null,
+        now,
+      }),
+      false,
+    );
+    assert.doesNotThrow(() =>
+      assertReceiptUploadAllowed({
+        status: "receipt_uploaded",
+        expiresAt: "2026-12-31T14:00:00.000Z",
+        now,
+      }),
+    );
   });
 });

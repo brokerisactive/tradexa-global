@@ -56,7 +56,7 @@ export function CustomerSignals() {
         <p className="text-xs tracking-[0.22em] text-white/55 uppercase">Forex Signals</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Trade from a signal</h1>
         <p className="mt-2 text-sm text-white/60">
-          Choose Demo or Real, then place the trade. Demo stays on the Demo book and appears on the Dashboard. Real uses a Real or Standard trading account.
+          Choose Demo or Real, then place the trade. Demo stays on the Demo book and appears on the Dashboard. Real uses a Real trading account.
         </p>
         {wallet === "real" && selected && (
           <p className="mt-2 text-sm text-white/60">

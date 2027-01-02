@@ -82,6 +82,6 @@ export function resolveOnboardingStep(input: OnboardingInput): OnboardingStep {
 }
 
 export function onboardingRedirectMessage(step: OnboardingStep): string {
-  if (step === "verify_email") return "Verify your email before opening the desk.";
-  return "Complete your registration before opening the desk.";
+  if (step === "verify_email") return "Verify your email before opening your account.";
+  return "Complete your registration before opening your account.";
 }

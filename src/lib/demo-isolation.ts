@@ -21,6 +21,17 @@ export function isLiveTradingKind(kind: string | null | undefined): boolean {
   return !isDemoKind(kind);
 }
 
+/** New client-created MT5 accounts are Real. Existing Standard accounts stay usable. */
+export function clientCreatableMt5Kind(kind: string | null | undefined): "real" {
+  if (kind === "demo") {
+    throw new Error("Demo stays on the Dashboard. Create a Real trading account here.");
+  }
+  if (kind === "standard") {
+    throw new Error("New trading accounts are Real accounts.");
+  }
+  return "real";
+}
+
 export function liveTradingAccounts<T extends { kind: string }>(accounts: T[]): T[] {
   return accounts.filter((account) => isLiveTradingKind(account.kind));
 }

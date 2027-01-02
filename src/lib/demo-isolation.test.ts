@@ -5,6 +5,7 @@ import {
   DEMO_STARTING_BALANCE,
   assertDepositAutoTransferTarget,
   assertDepositWallet,
+  clientCreatableMt5Kind,
   assertLiveMt5Account,
   assertRealAdminWallet,
   assertWithdrawalSource,
@@ -73,6 +74,14 @@ describe("Demo finance isolation", () => {
       return true;
     });
     assert.doesNotThrow(() => assertRealAdminWallet("real"));
+  });
+
+  it("creates only Real accounts from client input and still treats existing Standard accounts as live", () => {
+    assert.equal(clientCreatableMt5Kind("real"), "real");
+    assert.equal(clientCreatableMt5Kind(null), "real");
+    assert.throws(() => clientCreatableMt5Kind("standard"), /Real accounts/);
+    assert.throws(() => clientCreatableMt5Kind("demo"), /Real trading account/);
+    assert.doesNotThrow(() => assertLiveMt5Account(standardAccount, "Wallet to MT5"));
   });
 
   it("hides Demo accounts from live transfer pickers", () => {

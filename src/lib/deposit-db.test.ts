@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import type { Sql } from "./db.ts";
-import { staffCanAccessClient } from "./deposit-flow.ts";
+import { pickDuplicateDeposit, staffCanAccessClient } from "./deposit-flow.ts";
 
 function toSql(pg: PGlite): Sql {
   const sql = (async <T = Record<string, unknown>>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T[]> => {
@@ -148,6 +148,9 @@ describe("deposit schema and server rules", () => {
       `insert into wallet_balances (client_id, currency, available, locked) values ('c1','EUR',0,0)`,
     );
     await sql.query(
+      `insert into wallet_balances (client_id, currency, available, locked) values ('c1','USD',10,0)`,
+    );
+    await sql.query(
       `insert into deposit_requests (id, ref, client_id, currency, amount, status) values ('d1','TX-DEP','c1','EUR',75,'receipt_uploaded')`,
     );
 
@@ -178,7 +181,208 @@ describe("deposit schema and server rules", () => {
     assert.equal(await confirmOnce(), "duplicate");
     const wallet = await sql<{ available: string | number }>`select available from wallet_balances where client_id = 'c1' and currency = 'EUR'`;
     assert.equal(Number(wallet[0]?.available), 75);
+    const usd = await sql<{ available: string | number }>`select available from wallet_balances where client_id = 'c1' and currency = 'USD'`;
+    assert.equal(Number(usd[0]?.available), 10);
     const ledger = await sql<{ n: string | number }>`select count(*) as n from ledger_entries where idempotency_key = 'deposit-credit-TX-DEP'`;
     assert.equal(Number(ledger[0]?.n), 1);
+    const ledgerCurrency = await sql<{ currency: string }>`select currency from ledger_entries where idempotency_key = 'deposit-credit-TX-DEP'`;
+    assert.equal(ledgerCurrency[0]?.currency, "EUR");
+  });
+
+  it("leaves the currency balance unchanged after rejection and refuses a later confirm", async () => {
+    const { sql } = await openTestDb();
+    await sql.query(`insert into clients (id, code, name, status, cash) values ('c1','NL-1','Ada Client','active',0)`);
+    await sql.query(
+      `insert into wallet_balances (client_id, currency, available, locked) values ('c1','EUR',50,0)`,
+    );
+    await sql.query(
+      `insert into deposit_requests (id, ref, client_id, currency, amount, status) values ('d1','TX-REJ','c1','EUR',75,'receipt_uploaded')`,
+    );
+
+    const rejected = await sql.query<{ id: string }>(
+      `
+      update deposit_requests
+      set status = 'rejected', decision_note = 'Unreadable receipt'
+      where id = $1 and status in ('awaiting_payment_details', 'awaiting_payment', 'receipt_uploaded', 'pending')
+      returning id
+      `,
+      ["d1"],
+    );
+    assert.equal(rejected[0]?.id, "d1");
+
+    const wallet = await sql<{ available: string | number }>`select available from wallet_balances where client_id = 'c1' and currency = 'EUR'`;
+    assert.equal(Number(wallet[0]?.available), 50);
+    const ledger = await sql<{ n: string | number }>`select count(*) as n from ledger_entries where client_id = 'c1'`;
+    assert.equal(Number(ledger[0]?.n), 0);
+
+    const confirmed = await sql.query<{ id: string }>(
+      `
+      update deposit_requests
+      set status = 'confirmed'
+      where id = $1 and status in ('receipt_uploaded', 'awaiting_payment', 'pending')
+      returning id
+      `,
+      ["d1"],
+    );
+    assert.equal(confirmed.length, 0);
+    const status = await sql<{ status: string }>`select status from deposit_requests where id = 'd1'`;
+    assert.equal(status[0]?.status, "rejected");
+    const after = await sql<{ available: string | number }>`select available from wallet_balances where client_id = 'c1' and currency = 'EUR'`;
+    assert.equal(Number(after[0]?.available), 50);
+  });
+
+  it("returns the existing open request instead of inserting an identical Client deposit", async () => {
+    const { sql } = await openTestDb();
+    await sql.query(`insert into clients (id, code, name, status, cash) values ('c1','NL-1','Ada Client','active',0)`);
+    await sql.query(
+      `
+      insert into deposit_requests (id, ref, client_id, currency, amount, status, created_at, idempotency_key)
+      values ('d1','TX-1','c1','USD',100,'awaiting_payment_details','2026-12-31T11:00:00Z','key-1')
+      `,
+    );
+
+    const rows = await sql.query<{
+      id: string;
+      currency: string;
+      amount: string | number;
+      status: string;
+      created_at: string;
+    }>(
+      `
+      select id, currency, amount, status, created_at
+      from deposit_requests
+      where client_id = $1
+        and currency = $2
+        and amount = $3
+        and (
+          created_at >= $4::timestamptz
+          or status in ('awaiting_payment_details', 'awaiting_payment', 'pending')
+        )
+      order by created_at desc
+      `,
+      ["c1", "USD", 100, "2026-12-31T12:00:00Z"],
+    );
+    const duplicate = pickDuplicateDeposit(rows, {
+      currency: "USD",
+      amount: 100,
+      now: new Date("2026-12-31T12:02:00.000Z"),
+    });
+    assert.equal(duplicate?.id, "d1");
+
+    const changedAmount = pickDuplicateDeposit(rows, {
+      currency: "USD",
+      amount: 150,
+      now: new Date("2026-12-31T12:02:00.000Z"),
+    });
+    assert.equal(changedAmount, null);
+
+    await assert.rejects(
+      () =>
+        sql.query(
+          `
+          insert into deposit_requests (id, ref, client_id, currency, amount, status, idempotency_key)
+          values ('d2','TX-2','c1','USD',100,'awaiting_payment_details','key-1')
+          `,
+        ),
+      /duplicate key|unique constraint/i,
+    );
+
+    const stored = await sql<{ n: string | number }>`select count(*) as n from deposit_requests where client_id = 'c1'`;
+    assert.equal(Number(stored[0]?.n), 1);
+  });
+
+  it("lets a Client open only their own deposit and upload a receipt from that request", async () => {
+    const { sql } = await openTestDb();
+    await sql.query(`insert into clients (id, code, name, status, cash) values ('c1','NL-1','Ada Client','active',0)`);
+    await sql.query(`insert into clients (id, code, name, status, cash) values ('c2','NL-2','Ben Client','active',0)`);
+    await sql.query(
+      `
+      insert into deposit_requests (id, ref, client_id, currency, amount, status, expires_at)
+      values ('d1','TX-OWN','c1','USD',100,'awaiting_payment','2026-12-31T14:00:00Z')
+      `,
+    );
+    await sql.query(
+      `
+      insert into deposit_requests (id, ref, client_id, currency, amount, status, expires_at)
+      values ('d2','TX-OTHER','c2','USD',80,'awaiting_payment','2026-12-31T14:00:00Z')
+      `,
+    );
+
+    const own = await sql.query<{ id: string }>(
+      `select id from deposit_requests where (id = $1 or ref = $1) and client_id = $2 limit 1`,
+      ["TX-OWN", "c1"],
+    );
+    const other = await sql.query<{ id: string }>(
+      `select id from deposit_requests where (id = $1 or ref = $1) and client_id = $2 limit 1`,
+      ["TX-OTHER", "c1"],
+    );
+    assert.equal(own[0]?.id, "d1");
+    assert.equal(other[0], undefined);
+
+    const uploaded = await sql.query<{ id: string }>(
+      `
+      update deposit_requests
+      set proof_name = 'receipt.png', proof_data = 'data:image/png;base64,AA==', receipt_uploaded_at = '2026-12-31T13:00:00Z', status = 'receipt_uploaded'
+      where id = $1 and client_id = $2 and status in ('awaiting_payment', 'pending', 'receipt_uploaded')
+        and (expires_at is null or expires_at > '2026-12-31T13:00:00Z'::timestamptz)
+      returning id
+      `,
+      ["d1", "c1"],
+    );
+    assert.equal(uploaded[0]?.id, "d1");
+
+    const stolen = await sql.query<{ id: string }>(
+      `
+      update deposit_requests
+      set proof_name = 'stolen.png', proof_data = 'data:image/png;base64,AA==', status = 'receipt_uploaded'
+      where id = $1 and client_id = $2 and status in ('awaiting_payment', 'pending', 'receipt_uploaded')
+      returning id
+      `,
+      ["d2", "c1"],
+    );
+    assert.equal(stolen.length, 0);
+
+    const replaced = await sql.query<{ proof_name: string }>(
+      `
+      update deposit_requests
+      set proof_name = 'receipt-2.png', proof_data = 'data:image/png;base64,BB==', receipt_uploaded_at = '2026-12-31T13:10:00Z'
+      where id = $1 and client_id = $2 and status = 'receipt_uploaded'
+        and expires_at > '2026-12-31T13:10:00Z'::timestamptz
+      returning proof_name
+      `,
+      ["d1", "c1"],
+    );
+    assert.equal(replaced[0]?.proof_name, "receipt-2.png");
+  });
+
+  it("does not let a Client open or upload to an expired request with no receipt", async () => {
+    const { sql } = await openTestDb();
+    await sql.query(`insert into clients (id, code, name, status, cash) values ('c1','NL-1','Ada Client','active',0)`);
+    await sql.query(
+      `
+      insert into deposit_requests (id, ref, client_id, currency, amount, status, expires_at)
+      values ('d1','TX-EXP','c1','USD',40,'expired','2026-12-31T14:00:00Z')
+      `,
+    );
+    const openable = await sql.query<{ id: string }>(
+      `
+      select id from deposit_requests
+      where (id = $1 or ref = $1) and client_id = $2 and status <> 'expired'
+      limit 1
+      `,
+      ["TX-EXP", "c1"],
+    );
+    assert.equal(openable[0], undefined);
+    const uploaded = await sql.query<{ id: string }>(
+      `
+      update deposit_requests
+      set proof_name = 'late.png', proof_data = 'data:image/png;base64,AA==', status = 'receipt_uploaded'
+      where id = $1 and client_id = $2 and status in ('awaiting_payment', 'pending', 'receipt_uploaded')
+        and (expires_at is null or expires_at > '2026-12-31T14:00:01Z'::timestamptz)
+      returning id
+      `,
+      ["d1", "c1"],
+    );
+    assert.equal(uploaded.length, 0);
   });
 });

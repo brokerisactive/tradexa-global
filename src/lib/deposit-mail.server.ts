@@ -62,6 +62,94 @@ export function depositRequestEmailHtml(input: {
   `;
 }
 
+export function clientDepositCreatedEmailHtml(input: {
+  ref: string;
+  currency: string;
+  amount: number;
+  method: string;
+  status: string;
+  link: string;
+  paymentLabel?: string | null;
+  paymentDetails?: string | null;
+  paymentWindowHours?: number | null;
+}) {
+  const details = (input.paymentDetails ?? "").trim();
+  const hours = input.paymentWindowHours;
+  const paymentBlock = details
+    ? `
+    <p>Payment details:</p>
+    ${input.paymentLabel ? `<p>${escapeHtml(input.paymentLabel)}</p>` : ""}
+    <p>${escapeHtml(details).replaceAll("\n", "<br />")}</p>
+    ${
+      hours
+        ? `<p>This deposit request is available for only ${hours} ${hours === 1 ? "hour" : "hours"}. Complete payment within that window and upload the receipt.</p>`
+        : ""
+    }
+  `
+    : `<p>Payment details will be provided shortly.</p>`;
+  return `
+    <p>Your deposit request was created.</p>
+    <p>Reference: ${escapeHtml(input.ref)}</p>
+    <p>Currency: ${escapeHtml(input.currency)}</p>
+    <p>Amount: ${escapeHtml(String(input.amount))}</p>
+    <p>Payment method: ${escapeHtml(input.method)}</p>
+    <p>Status: ${escapeHtml(input.status)}</p>
+    ${paymentBlock}
+    <p><a href="${escapeHtml(input.link)}">Open the deposit page</a></p>
+  `;
+}
+
+export function clientDepositReceiptEmailHtml(input: {
+  ref: string;
+  currency: string;
+  amount: number;
+  uploadedAt: string;
+  link: string;
+}) {
+  return `
+    <p>Payment receipt received – pending verification and confirmation.</p>
+    <p>Reference: ${escapeHtml(input.ref)}</p>
+    <p>Currency: ${escapeHtml(input.currency)}</p>
+    <p>Amount: ${escapeHtml(String(input.amount))}</p>
+    <p>Upload time: ${escapeHtml(input.uploadedAt)}</p>
+    <p><a href="${escapeHtml(input.link)}">Open the deposit request details</a></p>
+  `;
+}
+
+export function clientDepositConfirmedEmailHtml(input: {
+  ref: string;
+  currency: string;
+  amount: number;
+  availableBalance: number;
+  walletLink: string;
+}) {
+  return `
+    <p>Payment confirmed.</p>
+    <p>Reference: ${escapeHtml(input.ref)}</p>
+    <p>Currency: ${escapeHtml(input.currency)}</p>
+    <p>Amount credited: ${escapeHtml(String(input.amount))}</p>
+    <p>New available balance: ${escapeHtml(input.currency)} ${escapeHtml(String(input.availableBalance))}</p>
+    <p><a href="${escapeHtml(input.walletLink)}">Open My Wallet</a></p>
+  `;
+}
+
+export function clientDepositRejectedEmailHtml(input: {
+  ref: string;
+  currency: string;
+  amount: number;
+  reason: string;
+  link: string;
+}) {
+  return `
+    <p>Your deposit request was rejected.</p>
+    <p>Reference: ${escapeHtml(input.ref)}</p>
+    <p>Currency: ${escapeHtml(input.currency)}</p>
+    <p>Amount: ${escapeHtml(String(input.amount))}</p>
+    <p>Reason: ${escapeHtml(input.reason)}</p>
+    <p><a href="${escapeHtml(input.link)}">Open the deposit request details</a></p>
+  `;
+}
+
 function escapeHtml(value: string) {
   return value
     .replaceAll("&", "&amp;")

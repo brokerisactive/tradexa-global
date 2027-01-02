@@ -1,4 +1,9 @@
-import { getSql, type Sql } from "@/lib/db";
+import { getSql, withTransaction, type Sql } from "@/lib/db";
+import {
+  insufficientOpeningDepositMessage,
+  openingDepositExceedsAvailable,
+  parseOpeningDeposit,
+} from "@/lib/opening-deposit";
 import {
   asAccountStatus,
   asVerification,
@@ -293,28 +298,111 @@ export async function listMt5Accounts(clientId: string) {
   }));
 }
 
-export async function createMt5Account(clientId: string, input: { kind: string; leverage: number; currency: string }) {
+export async function createMt5Account(
+  clientId: string,
+  input: { kind: string; leverage: number; currency: string; openingDeposit?: unknown; idempotencyKey?: string | null },
+) {
   const gate = await loadClientGate(clientId);
   assertFinancialAction("transfer", gate.verification, gate.account);
   await ensureFinance(clientId);
-  if (input.kind === "demo") {
-    throw new Error("Demo stays on the Dashboard. Create a Real or Standard trading account here.");
-  }
-  const kind = input.kind === "standard" ? "standard" : "real";
+  const { clientCreatableMt5Kind } = await import("@/lib/demo-isolation");
+  const kind = clientCreatableMt5Kind(input.kind);
   const leverage = [50, 100, 200, 500].includes(input.leverage) ? input.leverage : 100;
   const local = (await listWallet(clientId)).localCurrency;
   const currency = assertAllowedRealCurrency(input.currency || "USD", local);
-  const sql = await getSql();
-  const id = crypto.randomUUID();
-  const login = `R${Math.floor(100000 + Math.random() * 900000)}`;
-  const start = 0;
-  await sql.query(
-    `
-    insert into mt5_accounts (id, client_id, login, kind, leverage, currency, balance, equity)
-    values ($1,$2,$3,$4,$5,$6,$7,$7)
-    `,
-    [id, clientId, login, kind, leverage, currency, start],
-  );
+  const openingDeposit = parseOpeningDeposit(input.openingDeposit ?? 0, currency);
+  const idempotencyKey = String(input.idempotencyKey ?? "").trim().slice(0, 80) || null;
+
+  if (idempotencyKey) {
+    const existing = await readIntent(idempotencyKey);
+    if (existing?.result) return listMt5Accounts(clientId);
+  }
+
+  if (openingDeposit <= 0) {
+    const sql = await getSql();
+    const id = crypto.randomUUID();
+    const login = `R${Math.floor(100000 + Math.random() * 900000)}`;
+    await sql.query(
+      `
+      insert into mt5_accounts (id, client_id, login, kind, leverage, currency, balance, equity)
+      values ($1,$2,$3,$4,$5,$6,0,0)
+      `,
+      [id, clientId, login, kind, leverage, currency],
+    );
+    if (idempotencyKey) {
+      await saveIntent(idempotencyKey, clientId, "create_mt5", "completed", { currency, openingDeposit: 0 }, { accountId: id });
+    }
+    return listMt5Accounts(clientId);
+  }
+
+  if (!idempotencyKey) throw new Error("Missing transfer key.");
+
+  await withTransaction(async (sql) => {
+    const claimed = await sql.query<{ id: string }>(
+      `
+      insert into transfer_intents (id, idempotency_key, client_id, kind, status, payload)
+      values ($1,$2,$3,'create_mt5','pending',$4)
+      on conflict (idempotency_key) do nothing
+      returning id
+      `,
+      [crypto.randomUUID(), idempotencyKey, clientId, JSON.stringify({ currency, openingDeposit })],
+    );
+    if (!claimed[0]) {
+      const prior = await sql<{ result: string | null; status: string }>`
+        select result, status from transfer_intents where idempotency_key = ${idempotencyKey}
+      `;
+      if (prior[0]?.status === "completed") return;
+      throw new Error("This account request is already being processed.");
+    }
+
+    const locked = await sql.query<{ available: number | string }>(
+      `
+      select available from wallet_balances
+      where client_id = $1 and currency = $2
+      for update
+      `,
+      [clientId, currency],
+    );
+    const available = num(locked[0]?.available);
+    if (!locked[0] || openingDepositExceedsAvailable(openingDeposit, available)) {
+      throw new Error(insufficientOpeningDepositMessage(currency));
+    }
+
+    const id = crypto.randomUUID();
+    const login = `R${Math.floor(100000 + Math.random() * 900000)}`;
+    await sql.query(
+      `
+      insert into mt5_accounts (id, client_id, login, kind, leverage, currency, balance, equity)
+      values ($1,$2,$3,$4,$5,$6,$7,$7)
+      `,
+      [id, clientId, login, kind, leverage, currency, openingDeposit],
+    );
+    const debited = await sql.query<{ available: number | string }>(
+      `
+      update wallet_balances
+      set available = available - $3
+      where client_id = $1 and currency = $2 and available + 0.0001 >= $3
+      returning available
+      `,
+      [clientId, currency, openingDeposit],
+    );
+    if (!debited[0]) throw new Error(insufficientOpeningDepositMessage(currency));
+
+    const ref = makeLedgerRef();
+    await sql.query(
+      `
+      insert into ledger_entries (
+        id, ref, client_id, category, currency, amount, status, mt5_account_id, note, idempotency_key
+      ) values ($1,$2,$3,'Transfer to MT5',$4,$5,'completed',$6,$7,$8)
+      `,
+      [crypto.randomUUID(), ref, clientId, currency, -openingDeposit, id, `To MT5 ${login}`, idempotencyKey],
+    );
+    await sql.query(
+      `update transfer_intents set status = 'completed', result = $2 where idempotency_key = $1`,
+      [idempotencyKey, JSON.stringify({ accountId: id, ref })],
+    );
+  });
+
   return listMt5Accounts(clientId);
 }
 
@@ -654,6 +742,7 @@ export async function requestDeposit(input: {
   autoMt5Id?: string | null;
   paymentMethodId?: string | null;
   wallet?: string | null;
+  idempotencyKey?: string | null;
 }) {
   const { assertDepositWallet } = await import("@/lib/demo-isolation");
   assertDepositWallet(input.wallet);

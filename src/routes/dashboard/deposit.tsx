@@ -1,6 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { CustomerDeposit } from "@/components/customer-deposit";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/dashboard/deposit")({
-  component: CustomerDeposit,
+  component: DepositLayout,
 });
+
+function DepositLayout() {
+  return <Outlet />;
+}
