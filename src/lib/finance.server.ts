@@ -297,10 +297,8 @@ export async function createMt5Account(clientId: string, input: { kind: string; 
   const gate = await loadClientGate(clientId);
   assertFinancialAction("transfer", gate.verification, gate.account);
   await ensureFinance(clientId);
-  if (input.kind === "demo") {
-    throw new Error("Demo stays on the Dashboard. Create a Real or Standard trading account here.");
-  }
-  const kind = input.kind === "standard" ? "standard" : "real";
+  const { clientCreatableMt5Kind } = await import("@/lib/demo-isolation");
+  const kind = clientCreatableMt5Kind(input.kind);
   const leverage = [50, 100, 200, 500].includes(input.leverage) ? input.leverage : 100;
   const local = (await listWallet(clientId)).localCurrency;
   const currency = assertAllowedRealCurrency(input.currency || "USD", local);
