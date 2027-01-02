@@ -36,7 +36,10 @@ import { Route as AdminAdminsAdminIdRouteImport } from './routes/admin/admins/$a
 import { Route as AdminClientsIndexRouteImport } from './routes/admin/clients/index'
 import { Route as AdminClientsClientIdRouteImport } from './routes/admin/clients/$clientId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiDepositsDepositIdRouteImport } from './routes/api/deposits/$depositId'
 import { Route as ApiPaymentsWebhookRouteImport } from './routes/api/payments/webhook'
+import { Route as DashboardDepositIndexRouteImport } from './routes/dashboard/deposit.index'
+import { Route as DashboardDepositReferenceRouteImport } from './routes/dashboard/deposit.$reference'
 import { Route as ApiDepositsDepositIdReceiptRouteImport } from './routes/api/deposits/$depositId/receipt'
 
 const IndexRoute = IndexRouteImport.update({
@@ -174,16 +177,32 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDepositsDepositIdRoute = ApiDepositsDepositIdRouteImport.update({
+  id: '/api/deposits/$depositId',
+  path: '/api/deposits/$depositId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPaymentsWebhookRoute = ApiPaymentsWebhookRouteImport.update({
   id: '/api/payments/webhook',
   path: '/api/payments/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DashboardDepositIndexRoute = DashboardDepositIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DashboardDepositRoute,
+} as any)
+const DashboardDepositReferenceRoute =
+  DashboardDepositReferenceRouteImport.update({
+    id: '/$reference',
+    path: '/$reference',
+    getParentRoute: () => DashboardDepositRoute,
+  } as any)
 const ApiDepositsDepositIdReceiptRoute =
   ApiDepositsDepositIdReceiptRouteImport.update({
-    id: '/api/deposits/$depositId/receipt',
-    path: '/api/deposits/$depositId/receipt',
-    getParentRoute: () => rootRouteImport,
+    id: '/receipt',
+    path: '/receipt',
+    getParentRoute: () => ApiDepositsDepositIdRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -200,7 +219,7 @@ export interface FileRoutesByFullPath {
   '/admin/signals': typeof AdminSignalsRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
   '/dashboard/cash': typeof DashboardCashRoute
-  '/dashboard/deposit': typeof DashboardDepositRoute
+  '/dashboard/deposit': typeof DashboardDepositRouteWithChildren
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/signals': typeof DashboardSignalsRoute
   '/dashboard/support': typeof DashboardSupportRoute
@@ -212,9 +231,12 @@ export interface FileRoutesByFullPath {
   '/admin/admins/$adminId': typeof AdminAdminsAdminIdRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/deposits/$depositId': typeof ApiDepositsDepositIdRouteWithChildren
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
+  '/dashboard/deposit/$reference': typeof DashboardDepositReferenceRoute
   '/admin/admins/': typeof AdminAdminsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
+  '/dashboard/deposit/': typeof DashboardDepositIndexRoute
   '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
 }
 export interface FileRoutesByTo {
@@ -229,7 +251,6 @@ export interface FileRoutesByTo {
   '/admin/signals': typeof AdminSignalsRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
   '/dashboard/cash': typeof DashboardCashRoute
-  '/dashboard/deposit': typeof DashboardDepositRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/signals': typeof DashboardSignalsRoute
   '/dashboard/support': typeof DashboardSupportRoute
@@ -241,9 +262,12 @@ export interface FileRoutesByTo {
   '/admin/admins/$adminId': typeof AdminAdminsAdminIdRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/deposits/$depositId': typeof ApiDepositsDepositIdRouteWithChildren
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
+  '/dashboard/deposit/$reference': typeof DashboardDepositReferenceRoute
   '/admin/admins': typeof AdminAdminsIndexRoute
   '/admin/clients': typeof AdminClientsIndexRoute
+  '/dashboard/deposit': typeof DashboardDepositIndexRoute
   '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
 }
 export interface FileRoutesById {
@@ -261,7 +285,7 @@ export interface FileRoutesById {
   '/admin/signals': typeof AdminSignalsRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
   '/dashboard/cash': typeof DashboardCashRoute
-  '/dashboard/deposit': typeof DashboardDepositRoute
+  '/dashboard/deposit': typeof DashboardDepositRouteWithChildren
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/dashboard/signals': typeof DashboardSignalsRoute
   '/dashboard/support': typeof DashboardSupportRoute
@@ -273,9 +297,12 @@ export interface FileRoutesById {
   '/admin/admins/$adminId': typeof AdminAdminsAdminIdRoute
   '/admin/clients/$clientId': typeof AdminClientsClientIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/deposits/$depositId': typeof ApiDepositsDepositIdRouteWithChildren
   '/api/payments/webhook': typeof ApiPaymentsWebhookRoute
+  '/dashboard/deposit/$reference': typeof DashboardDepositReferenceRoute
   '/admin/admins/': typeof AdminAdminsIndexRoute
   '/admin/clients/': typeof AdminClientsIndexRoute
+  '/dashboard/deposit/': typeof DashboardDepositIndexRoute
   '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
 }
 export interface FileRouteTypes {
@@ -306,9 +333,12 @@ export interface FileRouteTypes {
     | '/admin/admins/$adminId'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
+    | '/api/deposits/$depositId'
     | '/api/payments/webhook'
+    | '/dashboard/deposit/$reference'
     | '/admin/admins/'
     | '/admin/clients/'
+    | '/dashboard/deposit/'
     | '/api/deposits/$depositId/receipt'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -323,7 +353,6 @@ export interface FileRouteTypes {
     | '/admin/signals'
     | '/dashboard/accounts'
     | '/dashboard/cash'
-    | '/dashboard/deposit'
     | '/dashboard/settings'
     | '/dashboard/signals'
     | '/dashboard/support'
@@ -335,9 +364,12 @@ export interface FileRouteTypes {
     | '/admin/admins/$adminId'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
+    | '/api/deposits/$depositId'
     | '/api/payments/webhook'
+    | '/dashboard/deposit/$reference'
     | '/admin/admins'
     | '/admin/clients'
+    | '/dashboard/deposit'
     | '/api/deposits/$depositId/receipt'
   id:
     | '__root__'
@@ -366,9 +398,12 @@ export interface FileRouteTypes {
     | '/admin/admins/$adminId'
     | '/admin/clients/$clientId'
     | '/api/auth/$'
+    | '/api/deposits/$depositId'
     | '/api/payments/webhook'
+    | '/dashboard/deposit/$reference'
     | '/admin/admins/'
     | '/admin/clients/'
+    | '/dashboard/deposit/'
     | '/api/deposits/$depositId/receipt'
   fileRoutesById: FileRoutesById
 }
@@ -381,8 +416,8 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiDepositsDepositIdRoute: typeof ApiDepositsDepositIdRouteWithChildren
   ApiPaymentsWebhookRoute: typeof ApiPaymentsWebhookRoute
-  ApiDepositsDepositIdReceiptRoute: typeof ApiDepositsDepositIdReceiptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -576,6 +611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/deposits/$depositId': {
+      id: '/api/deposits/$depositId'
+      path: '/api/deposits/$depositId'
+      fullPath: '/api/deposits/$depositId'
+      preLoaderRoute: typeof ApiDepositsDepositIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/payments/webhook': {
       id: '/api/payments/webhook'
       path: '/api/payments/webhook'
@@ -583,12 +625,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPaymentsWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/dashboard/deposit/': {
+      id: '/dashboard/deposit/'
+      path: '/'
+      fullPath: '/dashboard/deposit/'
+      preLoaderRoute: typeof DashboardDepositIndexRouteImport
+      parentRoute: typeof DashboardDepositRoute
+    }
+    '/dashboard/deposit/$reference': {
+      id: '/dashboard/deposit/$reference'
+      path: '/$reference'
+      fullPath: '/dashboard/deposit/$reference'
+      preLoaderRoute: typeof DashboardDepositReferenceRouteImport
+      parentRoute: typeof DashboardDepositRoute
+    }
     '/api/deposits/$depositId/receipt': {
       id: '/api/deposits/$depositId/receipt'
-      path: '/api/deposits/$depositId/receipt'
+      path: '/receipt'
       fullPath: '/api/deposits/$depositId/receipt'
       preLoaderRoute: typeof ApiDepositsDepositIdReceiptRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof ApiDepositsDepositIdRoute
     }
   }
 }
@@ -621,10 +677,23 @@ const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
   AdminRouteRouteChildren,
 )
 
+interface DashboardDepositRouteChildren {
+  DashboardDepositReferenceRoute: typeof DashboardDepositReferenceRoute
+  DashboardDepositIndexRoute: typeof DashboardDepositIndexRoute
+}
+
+const DashboardDepositRouteChildren: DashboardDepositRouteChildren = {
+  DashboardDepositReferenceRoute: DashboardDepositReferenceRoute,
+  DashboardDepositIndexRoute: DashboardDepositIndexRoute,
+}
+
+const DashboardDepositRouteWithChildren =
+  DashboardDepositRoute._addFileChildren(DashboardDepositRouteChildren)
+
 interface DashboardRouteChildren {
   DashboardAccountsRoute: typeof DashboardAccountsRoute
   DashboardCashRoute: typeof DashboardCashRoute
-  DashboardDepositRoute: typeof DashboardDepositRoute
+  DashboardDepositRoute: typeof DashboardDepositRouteWithChildren
   DashboardSettingsRoute: typeof DashboardSettingsRoute
   DashboardSignalsRoute: typeof DashboardSignalsRoute
   DashboardSupportRoute: typeof DashboardSupportRoute
@@ -637,7 +706,7 @@ interface DashboardRouteChildren {
 const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardAccountsRoute: DashboardAccountsRoute,
   DashboardCashRoute: DashboardCashRoute,
-  DashboardDepositRoute: DashboardDepositRoute,
+  DashboardDepositRoute: DashboardDepositRouteWithChildren,
   DashboardSettingsRoute: DashboardSettingsRoute,
   DashboardSignalsRoute: DashboardSignalsRoute,
   DashboardSupportRoute: DashboardSupportRoute,
@@ -651,6 +720,17 @@ const DashboardRouteWithChildren = DashboardRoute._addFileChildren(
   DashboardRouteChildren,
 )
 
+interface ApiDepositsDepositIdRouteChildren {
+  ApiDepositsDepositIdReceiptRoute: typeof ApiDepositsDepositIdReceiptRoute
+}
+
+const ApiDepositsDepositIdRouteChildren: ApiDepositsDepositIdRouteChildren = {
+  ApiDepositsDepositIdReceiptRoute: ApiDepositsDepositIdReceiptRoute,
+}
+
+const ApiDepositsDepositIdRouteWithChildren =
+  ApiDepositsDepositIdRoute._addFileChildren(ApiDepositsDepositIdRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRouteRoute: AdminRouteRouteWithChildren,
@@ -660,8 +740,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiDepositsDepositIdRoute: ApiDepositsDepositIdRouteWithChildren,
   ApiPaymentsWebhookRoute: ApiPaymentsWebhookRoute,
-  ApiDepositsDepositIdReceiptRoute: ApiDepositsDepositIdReceiptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Check, ChevronRight, Loader2 } from "lucide-react";
+import { WalletAmount } from "@/components/wallet-amount";
 import {
   getClientDepositRequest,
   getDepositHome,
@@ -10,7 +13,11 @@ import {
 import { paymentDetailsAvailableMessage, paymentDetailsUpdatedMessage } from "@/lib/deposit-flow";
 import { formatMoney } from "@/lib/currency";
 import {
+  DEPOSIT_ALREADY_CREATED_NOTE,
   DEPOSIT_WAITING_MESSAGE,
+  clientDepositRowInteractive,
+  clientDepositStatusLabel,
+  depositCreateButtonPhase,
   depositReadyMessage,
   formatCountdown,
   remainingMs,
@@ -87,7 +94,7 @@ function DepositPanel({
         data: { depositId: deposit.id, fileName: file.name, fileData: dataUrl },
       });
       onRefresh(next as Deposit);
-      setNote("Receipt uploaded. Your Admin will confirm the payment before the Real wallet is credited.");
+      setNote("Receipt uploaded. We'll confirm the payment before the Real wallet is credited.");
     } catch (caught) {
       setNote(caught instanceof Error ? caught.message : "Could not upload the receipt.");
       const latest = await getClientDepositRequest({ data: { depositId: deposit.id } }).catch(() => null);
@@ -99,7 +106,7 @@ function DepositPanel({
     <section className="rounded-2xl border border-white/10 bg-[#161616] p-4 text-sm">
       <p className="text-xs tracking-[0.18em] text-white/50 uppercase">Deposit request</p>
       <p className="mt-2 font-medium">
-        {deposit.ref} · {formatMoney(deposit.amount, deposit.currency)} · {deposit.statusLabel}
+        {deposit.ref} · {formatMoney(deposit.amount, deposit.currency)} · {clientDepositStatusLabel(deposit.status)}
       </p>
       {deposit.paymentMethodName && <p className="mt-1 text-white/60">Payment method: {deposit.paymentMethodName}</p>}
 
@@ -136,7 +143,7 @@ function DepositPanel({
       )}
 
       {deposit.status === "receipt_uploaded" && (
-        <p className="mt-3 text-white/80">Receipt uploaded / Pending confirmation. The Real wallet is credited only after confirmation.</p>
+        <p className="mt-3 text-white/80">Pending verification and confirmation. The Real wallet is credited only after confirmation.</p>
       )}
       {deposit.status === "confirmed" && (
         <p className="mt-3 text-white/80">This deposit was confirmed and credited to your Real wallet.</p>
@@ -158,6 +165,7 @@ function DepositPanel({
 }
 
 export function CustomerDeposit() {
+  const navigate = useNavigate();
   const [home, setHome] = useState<Home | null>(null);
   const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("100");
@@ -167,8 +175,22 @@ export function CustomerDeposit() {
   const [showForm, setShowForm] = useState(true);
   const [inbox, setInbox] = useState<Awaited<ReturnType<typeof getInboxNotifications>> | null>(null);
   const [currencyDetails, setCurrencyDetails] = useState<Awaited<ReturnType<typeof getOwnCurrencyPaymentDetails>> | null>(null);
+  const [processing, setProcessing] = useState(false);
+  const [succeeded, setSucceeded] = useState(false);
+  const [createdCurrency, setCreatedCurrency] = useState<string | null>(null);
+  const [createdAmount, setCreatedAmount] = useState<number | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const inFlight = useRef(false);
+  const buttonPhase = depositCreateButtonPhase({
+    processing,
+    succeeded,
+    createdCurrency,
+    createdAmount,
+    currency,
+    amount,
+  });
 
-  async function reload(selectId?: string) {
+  async function reload(selectId?: string, keepForm = false) {
     const next = await getDepositHome();
     setHome(next);
     setInbox(await getInboxNotifications().catch(() => null));
@@ -180,17 +202,33 @@ export function CustomerDeposit() {
         ? next.deposits.find((row) => row.id === active.id) ?? next.deposits[0] ?? null
         : next.deposits.find((row) => row.status === "awaiting_payment" || row.status === "awaiting_payment_details") ?? null;
     setActive(chosen);
-    if (chosen && (chosen.status === "awaiting_payment" || chosen.status === "awaiting_payment_details")) {
+    if (
+      !keepForm &&
+      chosen &&
+      (chosen.status === "awaiting_payment" || chosen.status === "awaiting_payment_details")
+    ) {
       setShowForm(false);
     }
   }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    void reload(params.get("ref") ?? undefined).catch((caught) => {
+    const ref = params.get("ref");
+    if (ref) {
+      void navigate({ to: "/dashboard/deposit/$reference", params: { reference: ref } });
+      return;
+    }
+    void reload().catch((caught) => {
       setNote(caught instanceof Error ? caught.message : "Deposit desk unavailable.");
     });
   }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void reload(active?.id, true).catch(() => undefined);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [active?.id]);
 
   useEffect(() => {
     void getOwnCurrencyPaymentDetails({ data: { currency } })
@@ -198,18 +236,43 @@ export function CustomerDeposit() {
       .catch(() => setCurrencyDetails(null));
   }, [currency]);
 
+  function resetCreateState() {
+    setProcessing(false);
+    setSucceeded(false);
+    setCreatedCurrency(null);
+    setCreatedAmount(null);
+    setIdempotencyKey(crypto.randomUUID());
+    inFlight.current = false;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (inFlight.current || processing) return;
+    if (buttonPhase === "success") {
+      setNote(DEPOSIT_ALREADY_CREATED_NOTE);
+      return;
+    }
     setNote(null);
+    inFlight.current = true;
+    setProcessing(true);
     try {
       const created = await startDeposit({
-        data: { currency, amount: Number(amount), paymentMethodId: methodId },
+        data: { currency, amount: Number(amount), paymentMethodId: methodId, idempotencyKey },
       });
       setActive(created);
-      setShowForm(false);
-      await reload(created.id);
+      setShowForm(true);
+      setSucceeded(true);
+      setCreatedCurrency(created.currency);
+      setCreatedAmount(created.amount);
+      await reload(created.id, true);
     } catch (caught) {
+      setSucceeded(false);
+      setCreatedCurrency(null);
+      setCreatedAmount(null);
       setNote(caught instanceof Error ? caught.message : "Could not create the deposit request.");
+    } finally {
+      inFlight.current = false;
+      setProcessing(false);
     }
   }
 
@@ -231,8 +294,13 @@ export function CustomerDeposit() {
             Currency
             <select
               value={currency}
-              onChange={(event) => setCurrency(event.target.value)}
-              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white"
+              disabled={processing}
+              onChange={(event) => {
+                setCurrency(event.target.value);
+                setIdempotencyKey(crypto.randomUUID());
+                setNote(null);
+              }}
+              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white disabled:opacity-60"
             >
               {home.currencies.map((item) => (
                 <option key={item}>{item}</option>
@@ -243,17 +311,23 @@ export function CustomerDeposit() {
             Amount ({currency})
             <input
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              disabled={processing}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                setIdempotencyKey(crypto.randomUUID());
+                setNote(null);
+              }}
               inputMode="decimal"
-              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white"
+              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white disabled:opacity-60"
             />
           </label>
           <label className="grid gap-1 text-xs text-white/50">
             Payment method
             <select
               value={methodId}
+              disabled={processing}
               onChange={(event) => setMethodId(event.target.value)}
-              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white"
+              className="h-11 rounded-xl border border-white/15 bg-black px-3 text-sm text-white disabled:opacity-60"
             >
               {home.methods.map((method) => (
                 <option key={method.id} value={method.id}>
@@ -269,12 +343,30 @@ export function CustomerDeposit() {
             </div>
           ) : (
             <p className="text-sm text-white/60">
-              No payment details are saved for {currency} yet. After you create the request, the desk will add them.
+              No payment details are saved for {currency} yet. We'll add the payment details shortly.
             </p>
           )}
-          <button type="submit" className="h-11 rounded-xl bg-white text-sm font-medium text-black">
-            Create deposit request
+          <button
+            type="submit"
+            disabled={processing || buttonPhase === "success"}
+            aria-busy={processing}
+            className={
+              buttonPhase === "processing"
+                ? "inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-amber-400 text-sm font-medium text-black disabled:opacity-100"
+                : buttonPhase === "success"
+                  ? "inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-medium text-black disabled:opacity-100"
+                  : "h-11 rounded-xl bg-white text-sm font-medium text-black"
+            }
+          >
+            {buttonPhase === "processing" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            {buttonPhase === "success" && <Check className="size-4" aria-hidden="true" />}
+            {buttonPhase === "processing"
+              ? "Processing deposit request"
+              : buttonPhase === "success"
+                ? "Deposit request created successfully"
+                : "Create deposit request"}
           </button>
+          {buttonPhase === "success" && <p className="text-sm text-white/70">{DEPOSIT_ALREADY_CREATED_NOTE}</p>}
         </form>
       )}
 
@@ -288,6 +380,7 @@ export function CustomerDeposit() {
           onNewRequest={() => {
             setActive(null);
             setShowForm(true);
+            resetCreateState();
           }}
         />
       )}
@@ -299,6 +392,7 @@ export function CustomerDeposit() {
           onClick={() => {
             setActive(null);
             setShowForm(true);
+            resetCreateState();
           }}
         >
           Create another deposit request
@@ -311,21 +405,33 @@ export function CustomerDeposit() {
           {home.deposits.length === 0 && <li className="text-sm text-white/60">No deposit requests yet.</li>}
           {home.deposits.map((row) => (
             <li key={row.id}>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-3 text-left text-sm"
-                onClick={() => {
-                  setActive(row);
-                  setShowForm(row.status === "expired" || row.status === "confirmed" || row.status === "rejected");
-                }}
-              >
-                <span>
-                  {row.ref} · {formatMoney(row.amount, row.currency)}
-                </span>
-                <span className="text-white/60">
-                  {row.status === "awaiting_payment" ? "Awaiting payment" : row.statusLabel}
-                </span>
-              </button>
+              {clientDepositRowInteractive(row.status) ? (
+                <Link
+                  to="/dashboard/deposit/$reference"
+                  params={{ reference: row.ref }}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-3 text-left text-sm transition hover:border-white/25 hover:bg-white/5 active:bg-white/10"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      {row.ref} · <WalletAmount amount={row.amount} currency={row.currency} kind="real" />
+                    </span>
+                    <span className="mt-1 block text-white/60">{clientDepositStatusLabel(row.status)}</span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-white/50" aria-hidden="true" />
+                </Link>
+              ) : (
+                <div
+                  aria-disabled="true"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/5 px-3 py-3 text-left text-sm text-white/40"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate">
+                      {row.ref} · <WalletAmount amount={row.amount} currency={row.currency} kind="real" />
+                    </span>
+                    <span className="mt-1 block">{clientDepositStatusLabel(row.status)}</span>
+                  </span>
+                </div>
+              )}
             </li>
           ))}
         </ul>

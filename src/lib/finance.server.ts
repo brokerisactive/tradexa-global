@@ -654,6 +654,7 @@ export async function requestDeposit(input: {
   autoMt5Id?: string | null;
   paymentMethodId?: string | null;
   wallet?: string | null;
+  idempotencyKey?: string | null;
 }) {
   const { assertDepositWallet } = await import("@/lib/demo-isolation");
   assertDepositWallet(input.wallet);

@@ -199,6 +199,54 @@ export function depositStatusLabel(status: string | null | undefined): string {
   }
 }
 
+export function clientDepositStatusLabel(status: string | null | undefined): string {
+  switch (normalizeDepositStatus(status)) {
+    case "awaiting_payment_details":
+      return "Awaiting payment details";
+    case "awaiting_payment":
+      return "Payment details available";
+    case "receipt_uploaded":
+      return "Pending verification and confirmation";
+    case "confirmed":
+      return "Confirmed";
+    case "rejected":
+      return "Rejected";
+    case "expired":
+      return "Expired";
+    default:
+      return String(status ?? "");
+  }
+}
+
+export function clientOwnsDeposit(viewerClientId: string | null | undefined, depositClientId: string | null | undefined) {
+  return Boolean(viewerClientId && depositClientId && viewerClientId === depositClientId);
+}
+
+export function clientCanOpenDepositDetails(status: string | null | undefined) {
+  return normalizeDepositStatus(status) !== "expired";
+}
+
+export function clientDepositRowInteractive(status: string | null | undefined) {
+  return clientCanOpenDepositDetails(status);
+}
+
+export function clientDepositDetailsPath(reference: string) {
+  return `/dashboard/deposit/${encodeURIComponent(reference)}`;
+}
+
+export function canUploadOrReplaceDepositReceipt(input: {
+  status: string;
+  expiresAt: Date | string | null | undefined;
+  now: Date;
+}) {
+  if (shouldExpireDeposit(input)) return false;
+  const status = normalizeDepositStatus(input.status);
+  if (status === "awaiting_payment") return true;
+  if (status !== "receipt_uploaded") return false;
+  if (!input.expiresAt) return true;
+  return remainingMs(input.expiresAt, input.now) > 0;
+}
+
 export function planDepositWindow(input: { hasPaymentDetails: boolean; now: Date; hours?: number }) {
   if (input.hasPaymentDetails) {
     const hours = visibleHoursOrDefault(input.hours);
@@ -260,7 +308,7 @@ export function assertReceiptUploadAllowed(input: {
   if (shouldExpireDeposit(input)) {
     throw new Error("This deposit request has expired.");
   }
-  if (normalizeDepositStatus(input.status) !== "awaiting_payment") {
+  if (!canUploadOrReplaceDepositReceipt(input)) {
     throw new Error("That deposit request is not open for a receipt.");
   }
 }
@@ -276,11 +324,19 @@ export function staffCanAccessClient(input: {
   return input.clientAdminUserId === input.staffUserId || input.referredBy === input.staffUserId;
 }
 
+export function assertDepositCanBeConfirmed(status: string) {
+  const value = normalizeDepositStatus(status);
+  if (value === "rejected") throw new Error("A rejected deposit cannot be confirmed.");
+  if (value === "expired") throw new Error("An expired deposit cannot be confirmed.");
+  if (value === "confirmed") throw new Error("This deposit is already confirmed.");
+}
+
 export function creditDepositOnce(input: { status: string; alreadyCredited: boolean }) {
-  const status = normalizeDepositStatus(input.status);
-  if (status === "confirmed" || input.alreadyCredited) {
-    return { credit: false, duplicate: true, nextStatus: "confirmed" as const };
+  assertDepositCanBeConfirmed(input.status);
+  if (input.alreadyCredited) {
+    throw new Error("This deposit is already confirmed.");
   }
+  const status = normalizeDepositStatus(input.status);
   if (status !== "receipt_uploaded" && status !== "awaiting_payment") {
     throw new Error("That deposit is not ready to confirm.");
   }
@@ -369,4 +425,82 @@ export function openDepositsForPaymentAttach<
 export function isOpenDepositStatus(status: string) {
   const value = normalizeDepositStatus(status);
   return value === "awaiting_payment_details" || value === "awaiting_payment" || value === "receipt_uploaded";
+}
+
+export const DEPOSIT_CREATE_IDEMPOTENCY_WINDOW_MS = 2 * 60 * 1000;
+
+export const DEPOSIT_ALREADY_CREATED_NOTE =
+  "This deposit request was already created. Change the currency or amount to create a new one.";
+
+export function depositAmountsEqual(left: number, right: number) {
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+  return Math.round(left * 10000) === Math.round(right * 10000);
+}
+
+export function isAwaitingDepositPayment(status: string) {
+  const value = normalizeDepositStatus(status);
+  return value === "awaiting_payment_details" || value === "awaiting_payment";
+}
+
+export function isDuplicateDepositCandidate(input: {
+  currency: string;
+  amount: number;
+  status: string;
+  createdAt: Date | string;
+  requestCurrency: string;
+  requestAmount: number;
+  now: Date;
+}) {
+  if (input.currency.toUpperCase() !== input.requestCurrency.toUpperCase()) return false;
+  if (!depositAmountsEqual(Number(input.amount), input.requestAmount)) return false;
+  const created =
+    input.createdAt instanceof Date ? input.createdAt.getTime() : Date.parse(String(input.createdAt));
+  const withinWindow =
+    Number.isFinite(created) &&
+    input.now.getTime() >= created &&
+    input.now.getTime() - created <= DEPOSIT_CREATE_IDEMPOTENCY_WINDOW_MS;
+  return withinWindow || isAwaitingDepositPayment(input.status);
+}
+
+export function pickDuplicateDeposit<
+  T extends { currency: string; amount: number | string; status: string; createdAt?: Date | string; created_at?: Date | string },
+>(
+  rows: T[],
+  request: { currency: string; amount: number; now: Date },
+): T | null {
+  return (
+    rows.find((row) =>
+      isDuplicateDepositCandidate({
+        currency: row.currency,
+        amount: Number(row.amount),
+        status: row.status,
+        createdAt: row.createdAt ?? row.created_at ?? "",
+        requestCurrency: request.currency,
+        requestAmount: request.amount,
+        now: request.now,
+      }),
+    ) ?? null
+  );
+}
+
+export type DepositCreateButtonPhase = "idle" | "processing" | "success";
+
+export function depositCreateButtonPhase(input: {
+  processing: boolean;
+  succeeded: boolean;
+  createdCurrency: string | null;
+  createdAmount: number | null;
+  currency: string;
+  amount: number | string;
+}): DepositCreateButtonPhase {
+  if (input.processing) return "processing";
+  if (!input.succeeded || !input.createdCurrency || input.createdAmount == null) return "idle";
+  const amount = typeof input.amount === "number" ? input.amount : Number(input.amount);
+  if (
+    input.createdCurrency.toUpperCase() === input.currency.toUpperCase() &&
+    depositAmountsEqual(input.createdAmount, amount)
+  ) {
+    return "success";
+  }
+  return "idle";
 }

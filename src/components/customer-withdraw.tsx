@@ -22,7 +22,7 @@ export function CustomerWithdraw() {
     setNote(null);
     try {
       const result = await startWithdrawal({ data: { currency, amount: Number(amount), destination, source: "real" } });
-      setNote(`Withdrawal ${result.ref} is pending. Funds are locked until your Admin or TwinkleTechnician decides.`);
+      setNote(`Withdrawal ${result.ref} is pending. Funds are locked until we review the request.`);
     } catch (caught) {
       setNote(caught instanceof Error ? caught.message : "Could not submit the withdrawal.");
     }

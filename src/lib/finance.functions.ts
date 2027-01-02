@@ -159,12 +159,13 @@ export const lookupRecipient = createServerFn({ method: "POST" })
 
 export const startDeposit = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { currency: string; amount: number; paymentMethodId: string; autoMt5Id?: string | null; wallet?: string | null }) => ({
+  .validator((data: { currency: string; amount: number; paymentMethodId: string; autoMt5Id?: string | null; wallet?: string | null; idempotencyKey?: string | null }) => ({
     currency: String(data.currency ?? "USD").toUpperCase(),
     amount: amountOf(data.amount),
     paymentMethodId: String(data.paymentMethodId ?? ""),
     autoMt5Id: data.autoMt5Id ? String(data.autoMt5Id) : null,
     wallet: data.wallet ? String(data.wallet) : "real",
+    idempotencyKey: String(data.idempotencyKey ?? "").trim().slice(0, 80) || null,
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);
