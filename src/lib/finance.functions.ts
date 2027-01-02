@@ -89,10 +89,12 @@ export const confirmFx = createServerFn({ method: "POST" })
 
 export const createTradingAccount = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { kind: string; leverage: number; currency: string }) => ({
+  .validator((data: { kind: string; leverage: number; currency: string; openingDeposit?: unknown; idempotencyKey?: string | null }) => ({
     kind: String(data.kind ?? "real"),
     leverage: Number(data.leverage) || 100,
     currency: String(data.currency ?? "USD").toUpperCase(),
+    openingDeposit: data.openingDeposit ?? 0,
+    idempotencyKey: String(data.idempotencyKey ?? "").trim().slice(0, 80) || null,
   }))
   .handler(async ({ context, data }) => {
     const viewer = await resolveAccess(context.userId);

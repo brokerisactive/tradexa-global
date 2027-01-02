@@ -42,6 +42,8 @@ describe("Demo stays on the Client Dashboard", () => {
     assert.match(accounts, /Leverage/);
     assert.match(accounts, /1:100/);
     assert.match(accounts, /Real accounts fund from My Wallet/);
+    assert.match(accounts, /Opening deposit/);
+    assert.match(accounts, /Available:/);
     assert.equal(/\bDemo\b/.test(deposit), false);
     assert.equal(/\bDemo\b/.test(withdraw), false);
     assert.equal(/\bDemo\b/.test(transactions), false);
