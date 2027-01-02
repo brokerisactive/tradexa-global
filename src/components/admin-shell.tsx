@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
+  Headphones,
   LayoutDashboard,
   LineChart,
   Menu,
@@ -16,10 +17,11 @@ import type { Viewer } from "@/lib/orders.types";
 import { UserButton } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { roleLabel } from "@/lib/role-labels";
-import { getInboxNotifications } from "@/lib/finance.functions";
+import { adminGateRedirect } from "@/lib/admin-access";
+import { getInboxNotifications, getSupportBadge } from "@/lib/finance.functions";
 
 type NavItemDef = {
-  to: "/admin" | "/admin/admins" | "/admin/clients" | "/admin/signals" | "/admin/activity" | "/admin/finance" | "/desk" | "/admin/settings";
+  to: "/admin" | "/admin/admins" | "/admin/clients" | "/admin/signals" | "/admin/activity" | "/admin/finance" | "/admin/support" | "/desk" | "/admin/settings";
   label: string;
   icon: typeof LayoutDashboard;
   match: "exact" | "prefix";
@@ -31,6 +33,7 @@ const ADMIN_NAV: NavItemDef[] = [
   { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" },
   { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" },
   { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" },
+  { to: "/admin/support", label: "Support", icon: Headphones, match: "prefix" },
   { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" },
   { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" },
 ];
@@ -42,6 +45,7 @@ const TECHNICIAN_NAV: NavItemDef[] = [
   { to: "/admin/signals", label: "Generate Signal", icon: Radio, match: "prefix" },
   { to: "/admin/activity", label: "Client Activity", icon: Activity, match: "prefix" },
   { to: "/admin/finance", label: "Finance", icon: Activity, match: "prefix" },
+  { to: "/admin/support", label: "Support", icon: Headphones, match: "prefix" },
   { to: "/desk", label: "Trading Desk", icon: LineChart, match: "prefix" },
   { to: "/admin/settings", label: "Settings", icon: Settings, match: "prefix" },
 ];
@@ -63,12 +67,33 @@ export function AdminShell({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
+  const [supportUnread, setSupportUnread] = useState(0);
   const nav = role === "technician" ? TECHNICIAN_NAV : ADMIN_NAV;
 
   useEffect(() => {
-    void getInboxNotifications()
-      .then((inbox) => setUnread(inbox.unread))
-      .catch(() => setUnread(0));
+    let live = true;
+    function loadBadges() {
+      void getInboxNotifications()
+        .then((inbox) => {
+          if (live) setUnread(inbox.unread);
+        })
+        .catch(() => {
+          if (live) setUnread(0);
+        });
+      void getSupportBadge()
+        .then((badge) => {
+          if (live) setSupportUnread(badge.unread);
+        })
+        .catch(() => {
+          if (live) setSupportUnread(0);
+        });
+    }
+    loadBadges();
+    const timer = window.setInterval(loadBadges, 20_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -85,7 +110,7 @@ export function AdminShell({
               key={item.to}
               item={item}
               active={navActive(pathname, item.to, item.match)}
-              badge={item.to === "/admin/finance" ? unread : 0}
+              badge={item.to === "/admin/finance" ? unread : item.to === "/admin/support" ? supportUnread : 0}
             />
           ))}
         </nav>
@@ -131,7 +156,7 @@ export function AdminShell({
               key={item.to}
               item={item}
               active={navActive(pathname, item.to, item.match)}
-              badge={item.to === "/admin/finance" ? unread : 0}
+              badge={item.to === "/admin/finance" ? unread : item.to === "/admin/support" ? supportUnread : 0}
             />
                 ))}
               </nav>
@@ -184,22 +209,29 @@ function NavItem({
 
 export function AdminGate({ children }: { children: ReactNode }) {
   const { user, isPending } = useCurrentUserState();
+  const userId = user?.id ?? null;
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [ready, setReady] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setViewer(null);
+      setGateError(null);
       setReady(!isPending);
       return;
     }
     let live = true;
+    setReady(false);
+    setGateError(null);
     void getViewer()
       .then((next) => {
         if (live) setViewer(next);
       })
-      .catch(() => {
-        if (live) setViewer(null);
+      .catch((caught) => {
+        if (!live) return;
+        setViewer(null);
+        setGateError(caught instanceof Error ? caught.message : "Could not verify your account.");
       })
       .finally(() => {
         if (live) setReady(true);
@@ -207,7 +239,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [user, isPending]);
+  }, [userId, isPending]);
 
   if (isPending || !ready) {
     return (
@@ -217,8 +249,16 @@ export function AdminGate({ children }: { children: ReactNode }) {
     );
   }
   if (!user) return <Navigate to="/login" />;
-  if (viewer?.role !== "admin" && viewer?.role !== "technician") return <Navigate to="/desk" />;
-  return <AdminShell role={viewer.role}>{children}</AdminShell>;
+  if (gateError || !viewer) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-bg px-4 text-fg">
+        <p className="text-sm text-muted">{gateError || "Could not verify your account."}</p>
+      </main>
+    );
+  }
+  const redirect = adminGateRedirect(viewer.role);
+  if (redirect) return <Navigate to={redirect} />;
+  return <AdminShell role={viewer.role === "technician" ? "technician" : "admin"}>{children}</AdminShell>;
 }
 
 export function money(value: number) {

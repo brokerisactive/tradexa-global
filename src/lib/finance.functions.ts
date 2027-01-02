@@ -41,6 +41,7 @@ import {
   verificationHistory,
 } from "@/lib/finance.server";
 import { asAccountStatus } from "@/lib/account-permissions";
+import { asFinanceList } from "@/lib/admin-access";
 
 function clientIdOf(viewer: { role: string; clientId: string | null }) {
   if (viewer.role !== "client" || !viewer.clientId) throw new Error("Client wallet only.");
@@ -240,14 +241,18 @@ export const sendVerification = createServerFn({ method: "POST" })
 
 export const openSupportTicket = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { subject: string; body: string }) => ({
+  .validator((data: { subject: string; body: string; fileName?: string | null; fileData?: string | null }) => ({
     subject: String(data.subject ?? "").trim(),
     body: String(data.body ?? "").trim(),
+    fileName: data.fileName ? String(data.fileName) : null,
+    fileData: data.fileData ? String(data.fileData) : null,
   }))
   .handler(async ({ context, data }) => {
-    if (data.subject.length < 3 || data.body.length < 3) throw new Error("Enter a subject and message.");
+    if (data.subject.length < 3 || (data.body.length < 1 && !data.fileData)) {
+      throw new Error("Enter a subject and message.");
+    }
     const viewer = await resolveAccess(context.userId);
-    return createTicket(clientIdOf(viewer), viewer, data.subject, data.body);
+    return createTicket(clientIdOf(viewer), viewer, data.subject, data.body, data.fileName, data.fileData);
   });
 
 export const getSupportInbox = createServerFn({ method: "GET" })
@@ -267,14 +272,41 @@ export const getSupportThread = createServerFn({ method: "POST" })
 
 export const sendSupportReply = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((data: { ticketId: string; body: string }) => ({
+  .validator((data: { ticketId: string; body: string; fileName?: string | null; fileData?: string | null }) => ({
     ticketId: String(data.ticketId ?? ""),
     body: String(data.body ?? "").trim(),
+    fileName: data.fileName ? String(data.fileName) : null,
+    fileData: data.fileData ? String(data.fileData) : null,
   }))
   .handler(async ({ context, data }) => {
-    if (data.body.length < 2) throw new Error("Write a reply.");
+    if (data.body.length < 1 && !data.fileData) throw new Error("Write a reply.");
     const viewer = await resolveAccess(context.userId);
-    return replyTicket(data.ticketId, viewer, data.body);
+    return replyTicket(data.ticketId, viewer, data.body, data.fileName, data.fileData);
+  });
+
+export const getSupportChatState = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { clientSupportChatState } = await import("@/lib/support.server");
+    return clientSupportChatState(viewer);
+  });
+
+export const getSupportBadge = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { supportUnreadCount } = await import("@/lib/support.server");
+    return { unread: await supportUnreadCount(viewer) };
+  });
+
+export const closeSupportTicket = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((data: { ticketId: string }) => ({ ticketId: String(data.ticketId ?? "") }))
+  .handler(async ({ context, data }) => {
+    const viewer = await resolveAccess(context.userId);
+    const { closeSupportTicket: closeTicket } = await import("@/lib/support.server");
+    return closeTicket(data.ticketId, viewer);
   });
 
 function text(value: unknown) {
@@ -292,10 +324,13 @@ export const getAdminFinance = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const viewer = await resolveAccess(context.userId);
-    const deposits = await listPendingDeposits(viewer);
-    const withdrawals = (await listPendingWithdrawals(viewer)) as Array<Record<string, unknown>>;
-    const verifications = (await listVerificationQueue(viewer)) as Array<Record<string, unknown>>;
-    const tickets = await listTickets(viewer);
+    if (viewer.role !== "admin" && viewer.role !== "technician") {
+      throw new Error("Staff only.");
+    }
+    const deposits = asFinanceList(await listPendingDeposits(viewer));
+    const withdrawals = asFinanceList((await listPendingWithdrawals(viewer)) as Array<Record<string, unknown>>);
+    const verifications = asFinanceList((await listVerificationQueue(viewer)) as Array<Record<string, unknown>>);
+    const tickets = asFinanceList(await listTickets(viewer));
     const { listNotifications, listPaymentMethods, unreadNotificationCount } = await import("@/lib/deposit.server");
     return {
       deposits: deposits.map((row) => ({
@@ -316,8 +351,8 @@ export const getAdminFinance = createServerFn({ method: "GET" })
         proof_url: text(row.proofUrl),
         decisionNote: text(row.decisionNote),
       })),
-      methods: await listPaymentMethods(true),
-      notifications: await listNotifications(viewer.userId),
+      methods: asFinanceList(await listPaymentMethods(true)),
+      notifications: asFinanceList(await listNotifications(viewer.userId)),
       unreadNotifications: await unreadNotificationCount(viewer.userId),
       withdrawals: withdrawals.map((row) => ({
         id: text(row.id),
@@ -340,6 +375,8 @@ export const getAdminFinance = createServerFn({ method: "GET" })
         subject: row.subject,
         status: row.status,
         client_id: row.client_id,
+        client_name: "client_name" in row ? row.client_name : null,
+        unread: "unread" in row ? row.unread : 0,
       })),
     };
   });

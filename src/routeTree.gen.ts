@@ -21,6 +21,7 @@ import { Route as AdminActivityRouteImport } from './routes/admin/activity'
 import { Route as AdminFinanceRouteImport } from './routes/admin/finance'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as AdminSignalsRouteImport } from './routes/admin/signals'
+import { Route as AdminSupportRouteImport } from './routes/admin/support'
 import { Route as DashboardIndexRouteImport } from './routes/dashboard/index'
 import { Route as DashboardAccountsRouteImport } from './routes/dashboard/accounts'
 import { Route as DashboardCashRouteImport } from './routes/dashboard/cash'
@@ -41,6 +42,7 @@ import { Route as ApiPaymentsWebhookRouteImport } from './routes/api/payments/we
 import { Route as DashboardDepositIndexRouteImport } from './routes/dashboard/deposit.index'
 import { Route as DashboardDepositReferenceRouteImport } from './routes/dashboard/deposit.$reference'
 import { Route as ApiDepositsDepositIdReceiptRouteImport } from './routes/api/deposits/$depositId/receipt'
+import { Route as ApiSupportMessagesMessageIdAttachmentRouteImport } from './routes/api/support/messages/$messageId/attachment'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -100,6 +102,11 @@ const AdminSettingsRoute = AdminSettingsRouteImport.update({
 const AdminSignalsRoute = AdminSignalsRouteImport.update({
   id: '/signals',
   path: '/signals',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminSupportRoute = AdminSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const DashboardIndexRoute = DashboardIndexRouteImport.update({
@@ -204,6 +211,12 @@ const ApiDepositsDepositIdReceiptRoute =
     path: '/receipt',
     getParentRoute: () => ApiDepositsDepositIdRoute,
   } as any)
+const ApiSupportMessagesMessageIdAttachmentRoute =
+  ApiSupportMessagesMessageIdAttachmentRouteImport.update({
+    id: '/api/support/messages/$messageId/attachment',
+    path: '/api/support/messages/$messageId/attachment',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -217,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/signals': typeof AdminSignalsRoute
+  '/admin/support': typeof AdminSupportRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
   '/dashboard/cash': typeof DashboardCashRoute
   '/dashboard/deposit': typeof DashboardDepositRouteWithChildren
@@ -238,6 +252,7 @@ export interface FileRoutesByFullPath {
   '/admin/clients/': typeof AdminClientsIndexRoute
   '/dashboard/deposit/': typeof DashboardDepositIndexRoute
   '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
+  '/api/support/messages/$messageId/attachment': typeof ApiSupportMessagesMessageIdAttachmentRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -249,6 +264,7 @@ export interface FileRoutesByTo {
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/signals': typeof AdminSignalsRoute
+  '/admin/support': typeof AdminSupportRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
   '/dashboard/cash': typeof DashboardCashRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
@@ -269,6 +285,7 @@ export interface FileRoutesByTo {
   '/admin/clients': typeof AdminClientsIndexRoute
   '/dashboard/deposit': typeof DashboardDepositIndexRoute
   '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
+  '/api/support/messages/$messageId/attachment': typeof ApiSupportMessagesMessageIdAttachmentRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -283,6 +300,7 @@ export interface FileRoutesById {
   '/admin/finance': typeof AdminFinanceRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/signals': typeof AdminSignalsRoute
+  '/admin/support': typeof AdminSupportRoute
   '/dashboard/accounts': typeof DashboardAccountsRoute
   '/dashboard/cash': typeof DashboardCashRoute
   '/dashboard/deposit': typeof DashboardDepositRouteWithChildren
@@ -304,6 +322,7 @@ export interface FileRoutesById {
   '/admin/clients/': typeof AdminClientsIndexRoute
   '/dashboard/deposit/': typeof DashboardDepositIndexRoute
   '/api/deposits/$depositId/receipt': typeof ApiDepositsDepositIdReceiptRoute
+  '/api/support/messages/$messageId/attachment': typeof ApiSupportMessagesMessageIdAttachmentRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -319,6 +338,7 @@ export interface FileRouteTypes {
     | '/admin/finance'
     | '/admin/settings'
     | '/admin/signals'
+    | '/admin/support'
     | '/dashboard/accounts'
     | '/dashboard/cash'
     | '/dashboard/deposit'
@@ -340,6 +360,7 @@ export interface FileRouteTypes {
     | '/admin/clients/'
     | '/dashboard/deposit/'
     | '/api/deposits/$depositId/receipt'
+    | '/api/support/messages/$messageId/attachment'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -351,6 +372,7 @@ export interface FileRouteTypes {
     | '/admin/finance'
     | '/admin/settings'
     | '/admin/signals'
+    | '/admin/support'
     | '/dashboard/accounts'
     | '/dashboard/cash'
     | '/dashboard/settings'
@@ -371,6 +393,7 @@ export interface FileRouteTypes {
     | '/admin/clients'
     | '/dashboard/deposit'
     | '/api/deposits/$depositId/receipt'
+    | '/api/support/messages/$messageId/attachment'
   id:
     | '__root__'
     | '/'
@@ -384,6 +407,7 @@ export interface FileRouteTypes {
     | '/admin/finance'
     | '/admin/settings'
     | '/admin/signals'
+    | '/admin/support'
     | '/dashboard/accounts'
     | '/dashboard/cash'
     | '/dashboard/deposit'
@@ -405,6 +429,7 @@ export interface FileRouteTypes {
     | '/admin/clients/'
     | '/dashboard/deposit/'
     | '/api/deposits/$depositId/receipt'
+    | '/api/support/messages/$messageId/attachment'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -418,6 +443,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiDepositsDepositIdRoute: typeof ApiDepositsDepositIdRouteWithChildren
   ApiPaymentsWebhookRoute: typeof ApiPaymentsWebhookRoute
+  ApiSupportMessagesMessageIdAttachmentRoute: typeof ApiSupportMessagesMessageIdAttachmentRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -504,6 +530,13 @@ declare module '@tanstack/react-router' {
       path: '/signals'
       fullPath: '/admin/signals'
       preLoaderRoute: typeof AdminSignalsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/support': {
+      id: '/admin/support'
+      path: '/support'
+      fullPath: '/admin/support'
+      preLoaderRoute: typeof AdminSupportRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/dashboard/': {
@@ -646,6 +679,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDepositsDepositIdReceiptRouteImport
       parentRoute: typeof ApiDepositsDepositIdRoute
     }
+    '/api/support/messages/$messageId/attachment': {
+      id: '/api/support/messages/$messageId/attachment'
+      path: '/api/support/messages/$messageId/attachment'
+      fullPath: '/api/support/messages/$messageId/attachment'
+      preLoaderRoute: typeof ApiSupportMessagesMessageIdAttachmentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -654,6 +694,7 @@ interface AdminRouteRouteChildren {
   AdminFinanceRoute: typeof AdminFinanceRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminSignalsRoute: typeof AdminSignalsRoute
+  AdminSupportRoute: typeof AdminSupportRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminAdminsAdminIdRoute: typeof AdminAdminsAdminIdRoute
   AdminClientsClientIdRoute: typeof AdminClientsClientIdRoute
@@ -666,6 +707,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminFinanceRoute: AdminFinanceRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminSignalsRoute: AdminSignalsRoute,
+  AdminSupportRoute: AdminSupportRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminAdminsAdminIdRoute: AdminAdminsAdminIdRoute,
   AdminClientsClientIdRoute: AdminClientsClientIdRoute,
@@ -742,6 +784,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiDepositsDepositIdRoute: ApiDepositsDepositIdRouteWithChildren,
   ApiPaymentsWebhookRoute: ApiPaymentsWebhookRoute,
+  ApiSupportMessagesMessageIdAttachmentRoute:
+    ApiSupportMessagesMessageIdAttachmentRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

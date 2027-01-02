@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   attachDepositDetails,
   getAdminFinance,
-  getSupportThread,
   markInboxRead,
   postWalletAdjustment,
   reviewDeposit,
@@ -10,9 +9,11 @@ import {
   reviewWithdrawal,
   saveAdminPaymentAccount,
   saveManagedPaymentMethod,
-  sendSupportReply,
   updateClientAccountStatus,
 } from "@/lib/finance.functions";
+import { StaffSupportThread } from "@/components/staff-support";
+import { Link } from "@tanstack/react-router";
+import { asFinanceList } from "@/lib/admin-access";
 import { depositStatusLabel } from "@/lib/deposit-flow";
 import { openDepositReceipt } from "@/lib/deposit-receipt";
 
@@ -28,8 +29,6 @@ export function AdminFinancePage() {
   const [adjustAmount, setAdjustAmount] = useState("0");
   const [adjustNote, setAdjustNote] = useState("");
   const [ticketId, setTicketId] = useState<string | null>(null);
-  const [reply, setReply] = useState("");
-  const [thread, setThread] = useState<Array<{ id: string; author_name: string; body: string }>>([]);
   const [methodName, setMethodName] = useState("");
   const [attachLabel, setAttachLabel] = useState<Record<string, string>>({});
   const [attachDetails, setAttachDetails] = useState<Record<string, string>>({});
@@ -56,6 +55,12 @@ export function AdminFinancePage() {
 
   if (error) return <main className="px-4 py-5 text-sm text-down">{error}</main>;
   if (!data) return <main className="px-4 py-5 text-sm text-muted">Loading finance desk…</main>;
+  const notifications = asFinanceList(data.notifications);
+  const methods = asFinanceList(data.methods);
+  const deposits = asFinanceList(data.deposits);
+  const withdrawals = asFinanceList(data.withdrawals);
+  const verifications = asFinanceList(data.verifications);
+  const tickets = asFinanceList(data.tickets);
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-5 sm:px-6">
@@ -72,11 +77,11 @@ export function AdminFinancePage() {
             </button>
           )}
         </div>
-        {data.notifications.length === 0 ? (
+        {notifications.length === 0 ? (
           <p className="mt-2 text-sm text-muted">No deposit notifications yet.</p>
         ) : (
           <ul className="mt-3 grid gap-2">
-            {data.notifications.map((item) => (
+            {notifications.map((item) => (
               <li key={item.id} className={`rounded-xl border border-border p-3 text-sm ${item.readAt ? "text-muted" : ""}`}>
                 <p className="font-medium">{item.title}</p>
                 <p className="text-xs text-muted">{item.body}</p>
@@ -90,7 +95,7 @@ export function AdminFinancePage() {
         <h2 className="font-display text-2xl">Payment methods</h2>
         <p className="mt-1 text-sm text-muted">Clients choose from this list when they create a Real wallet deposit request.</p>
         <ul className="mt-3 grid gap-2">
-          {data.methods.map((method) => (
+          {methods.map((method) => (
             <li key={method.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               <span>
                 {method.name}
@@ -149,7 +154,7 @@ export function AdminFinancePage() {
       <section className="rounded-2xl border border-border bg-surface p-4">
         <h2 className="font-display text-2xl">Deposit requests</h2>
         <ul className="mt-3 grid gap-3">
-          {data.deposits.map((row) => (
+          {deposits.map((row) => (
             <li
               key={String(row.id)}
               id={`deposit-${row.ref}`}
@@ -263,7 +268,7 @@ export function AdminFinancePage() {
       <section className="rounded-2xl border border-border bg-surface p-4">
         <h2 className="font-display text-2xl">Withdrawal requests</h2>
         <ul className="mt-3 grid gap-3">
-          {data.withdrawals.map((row) => (
+          {withdrawals.map((row) => (
             <li key={String(row.id)} className="rounded-xl border border-border p-3 text-sm">
               <p>{row.ref} · {row.currency} {row.amount} · {row.status}</p>
               <p className="text-xs text-muted">{row.destination}</p>
@@ -292,7 +297,7 @@ export function AdminFinancePage() {
       <section className="rounded-2xl border border-border bg-surface p-4">
         <h2 className="font-display text-2xl">Identity verifications</h2>
         <ul className="mt-3 grid gap-3">
-          {data.verifications.map((row) => (
+          {verifications.map((row) => (
             <li key={String(row.id)} className="rounded-xl border border-border p-3 text-sm">
               <p>{row.name} · {row.doc_type} · {row.verification_status}</p>
               <p className="text-xs text-muted">{row.details}</p>
@@ -341,41 +346,26 @@ export function AdminFinancePage() {
       <section className="rounded-2xl border border-border bg-surface p-4">
         <h2 className="font-display text-2xl">Support</h2>
         <ul className="mt-3 grid gap-2">
-          {data.tickets.map((ticket) => (
+          {tickets.map((ticket) => (
             <li key={ticket.id}>
               <button
                 type="button"
                 className="text-sm underline"
-                onClick={() => {
-                  setTicketId(ticket.id);
-                  void getSupportThread({ data: { ticketId: ticket.id } }).then(setThread);
-                }}
+                onClick={() => setTicketId(ticket.id)}
               >
                 {ticket.subject}
+                {ticket.client_name ? ` · ${ticket.client_name}` : ""}
+                {ticket.unread ? ` · ${ticket.unread} new` : ""}
               </button>
+              {ticket.client_id && (
+                <Link to="/admin/clients/$clientId" params={{ clientId: ticket.client_id }} className="ml-2 text-xs underline">
+                  Open client
+                </Link>
+              )}
             </li>
           ))}
         </ul>
-        {ticketId && (
-          <div className="mt-3">
-            {thread.map((message) => (
-              <p key={message.id} className="text-sm">{message.author_name}: {message.body}</p>
-            ))}
-            <form
-              className="mt-2 flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void sendSupportReply({ data: { ticketId, body: reply } }).then(async () => {
-                  setReply("");
-                  setThread(await getSupportThread({ data: { ticketId } }));
-                });
-              }}
-            >
-              <input value={reply} onChange={(e) => setReply(e.target.value)} className="h-11 flex-1 rounded-xl border border-border bg-surface-2 px-3" />
-              <button type="submit" className="h-11 rounded-xl bg-primary px-4 text-sm text-primary-fg">Reply</button>
-            </form>
-          </div>
-        )}
+        {ticketId && <StaffSupportThread ticketId={ticketId} onChanged={() => void reload()} />}
       </section>
     </main>
   );
